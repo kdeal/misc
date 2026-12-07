@@ -6,7 +6,6 @@ use std::{
 
 use anyhow::{bail, Context};
 use std::os::unix::fs::symlink;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::Config;
 
@@ -99,15 +98,9 @@ fn repository_from(
 }
 
 fn random_name() -> String {
-    let seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as usize;
-    format!(
-        "{}-{}",
-        ADJECTIVES[seed % ADJECTIVES.len()],
-        NOUNS[(seed / ADJECTIVES.len()) % NOUNS.len()]
-    )
+    let adjective = ADJECTIVES[rand::random_range(0..ADJECTIVES.len())];
+    let noun = NOUNS[rand::random_range(0..NOUNS.len())];
+    format!("{adjective}-{noun}")
 }
 
 pub fn create(
