@@ -5,7 +5,6 @@ use std::{
 };
 
 use anyhow::{bail, Context};
-use std::os::unix::fs::symlink;
 
 use crate::config::Config;
 
@@ -140,8 +139,6 @@ pub fn create(
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    symlink(repo.join(".git"), destination.join(".git"))
-        .context("failed to create workspace .git symlink")?;
     Ok(destination)
 }
 
