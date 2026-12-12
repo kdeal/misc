@@ -11,7 +11,7 @@ import (
 )
 
 func TestCredentialConfigDirectory(t *testing.T) {
-	for _, tc := range []string{"default", "xdg", "override"} {
+	for _, tc := range []string{"default", "xdg", "override", "override-without-config-env"} {
 		t.Run(tc, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
@@ -23,9 +23,13 @@ func TestCredentialConfigDirectory(t *testing.T) {
 				t.Setenv("XDG_CONFIG_HOME", config)
 				want = filepath.Join(config, "codifica", "auth.json")
 			}
-			if tc == "override" {
+			if tc == "override" || tc == "override-without-config-env" {
 				want = filepath.Join(t.TempDir(), "custom-auth.json")
 				args = append(args, "-credentials", want)
+				if tc == "override-without-config-env" {
+					t.Setenv("HOME", "")
+					t.Setenv("XDG_CONFIG_HOME", "")
+				}
 			}
 			// An unsigned-in serve acquires the same lock/path as login without opening
 			// a network listener or writing any access/refresh credentials.

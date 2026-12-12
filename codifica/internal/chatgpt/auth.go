@@ -1,3 +1,5 @@
+//go:build linux
+
 // Package chatgpt implements direct ChatGPT subscription OAuth and model access.
 package chatgpt
 
@@ -35,16 +37,31 @@ type Credential struct {
 	Expires  time.Time `json:"expires"`
 }
 
+// Store is Codifica's credential file, not a shared provider registry.
+// Keep the providers.openai layout compatible with existing installations.
 type Store struct {
 	DeviceID  string                `json:"device_id"`
 	Providers map[string]Credential `json:"providers"`
 }
 
 func Load(path string) (*Store, error) {
-	b, err := os.ReadFile(path)
+	root, err := secureDirectory(filepath.Dir(path), false)
 	if errors.Is(err, os.ErrNotExist) {
 		return &Store{Providers: make(map[string]Credential)}, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := openPrivateFile(root, filepath.Base(path), os.O_RDONLY)
+	if errors.Is(err, os.ErrNotExist) {
+		return &Store{Providers: make(map[string]Credential)}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, err
 	}
@@ -58,32 +75,10 @@ func Load(path string) (*Store, error) {
 	return &s, nil
 }
 
-// Save atomically replaces the credential file; tokens never go in logs or URLs.
+// Save atomically and durably replaces credentials after validating storage.
+// Tokens never go in logs or URLs. Callers must hold the lifetime file lock.
 func (s *Store) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".auth-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return s.save(path, (*os.File).Sync)
 }
 
 func randomValue() (string, error) {

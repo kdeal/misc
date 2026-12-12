@@ -32,19 +32,37 @@ Both commands accept `-credentials /private/path/auth.json`. Credentials default
 to `$XDG_CONFIG_HOME/codifica/auth.json`, or `~/.config/codifica/auth.json` when
 `XDG_CONFIG_HOME` is unset, not Pi's file. Existing `~/.codifica/auth.json` files
 are not migrated automatically; move the file after stopping all proxy processes
-or select it explicitly with `-credentials`.
+or select it explicitly with `-credentials`. An explicit path does not require
+`HOME` or `XDG_CONFIG_HOME` to be set.
 
 The existing `providers.openai` credential entry remains compatible. Access
 tokens, refresh tokens, issued client IDs, scopes, expiry, and a stable random host
-ID are stored there. File replacement is atomic with mode `0600`; newly created
-directories have mode `0700`. Keep the enclosing directory private. Login and
-serving commands acquire an exclusive OS advisory lock **before loading** the
-store and hold it for their entire lifetime. A second command using that file
-fails rather than overwriting a stale snapshot. Stop serving before logging in
-again. Symlink paths resolve to the same canonical credential path. Paths
-containing `..` components are rejected rather than cleaned before symlink
-resolution, which could otherwise select a different store. Do not create
-hard-linked aliases or modify the file with tools that do not honor the lock.
+ID are stored there. This file is owned by Codifica, not a shared credential
+registry. Do not add unrelated provider data or custom fields: unknown fields are
+not preserved when the file is rewritten.
+File replacement uses mode `0600`, syncs the new file, atomically renames it, then
+syncs the enclosing directory before reporting success; new directories use mode
+`0700`. A failed save stops token use and leaves the manager's pending save
+available for retry. There is no recursive durability syncing of newly created
+parent directories.
+
+Existing credential and lock files must be regular files owned by the running
+user with no group/other access; checks use the opened file descriptor before
+credentials are decoded. The immediate enclosing directory must belong to that
+user and must not be group/other writable. Final credential and lock symlinks are
+not followed. For an imported store, fix ownership if needed and use
+`chmod 600 /path/auth.json` and `chmod go-w /path`.
+
+Use a trusted, private config path. Path components use normal OS/Go handling;
+there is no custom ancestor trust walk, alias resolution, or special handling for
+unusual permissions. Keep ancestor directories trusted, and do not use hard-linked
+credential aliases or choose another credential store's `.lock` sidecar as a
+credential filename.
+
+Login and serving commands acquire an exclusive OS advisory lock **before
+loading** the store and hold it for their entire lifetime. A second command using
+that file fails rather than overwriting a stale snapshot. Stop serving before
+logging in again; do not modify credentials with tools that ignore the lock.
 
 The `<credentials>.lock` sidecar is intentionally retained. Do not remove it while
 a command is running: the OS releases the lock automatically on exit, including
@@ -124,8 +142,11 @@ and resource on both grants. Callback validation does not treat `localhost` and
 
 Tests cover grant wire format, caller cancellation during token rotation,
 credential permissions and file locking, failed persistence, callback validation
-and complete browser acknowledgment, bearer headers, JSON responses, SSE streaming,
-and broken-upstream connection termination. Mocked tests do **not** establish live
+and complete browser acknowledgment, explicit config overrides without a home
+directory, bearer headers, JSON responses, incremental
+SSE delivery with mixed-case media types, and broken-upstream termination. A
+lifecycle test force-closes HTTP during refresh and checks that the file lock stays
+held until the rotation is persisted. Mocked tests do **not** establish live
 provider acceptance. Before relying on it, an eligible account should:
 
 1. Run `login` and confirm the browser callback and CLI both finish successfully
