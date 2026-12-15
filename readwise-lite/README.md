@@ -74,7 +74,8 @@ lines differently. A percentage cannot identify an exact sentence.
   `id` with `withHtmlContent=true` and reads the current `reading_progress`.
 - The reading view preserves basic formatting and link text. It strips
   scripts, attributes, images, and external resources. Lists and article
-  text work without JavaScript. Automatic resume and saving require it.
+  text work without JavaScript. Automatic resume requires JavaScript. Saving also requires `fetch`.
+  Browsers without it show **Read only** and can still restore your position.
 - The listener divides vertical scroll offset by scrollable height, clamps
   to 0–1, and saves after a 900 ms pause. Automatic saves are spaced at
   least three seconds apart. The browser posts JSON to the same origin at

@@ -1,4 +1,3 @@
-// Use the document scroller and ES5 APIs available on older Kindle browsers.
 (function () {
     var button = document.getElementById("save");
     var library = document.getElementById("library");
@@ -37,17 +36,33 @@
             return;
         }
         var sent = current;
-        var xhr = new XMLHttpRequest();
+        var controller = window.AbortController && new AbortController();
+        var timeout = setTimeout(function () {
+            if (controller) controller.abort();
+            finish(false);
+        }, 20000);
         busy = true;
         nextSave = Date.now() + 3000;
         show("Saving");
-        xhr.open("POST", url, true);
-        xhr.timeout = 20000;
-        xhr.setRequestHeader("Content-Type", "application/json");
-        xhr.onreadystatechange = function () {
-            if (xhr.readyState !== 4) return;
+        var options = {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: payload()
+        };
+        if (controller) options.signal = controller.signal;
+        fetch(url, options).then(function (response) {
+            finish(response.status === 204);
+        }, function () {
+            finish(false);
+        });
+
+        function finish(ok) {
+            // Older browsers may finish a request after the timeout.
+            if (timeout === null) return;
+            clearTimeout(timeout);
+            timeout = null;
             busy = false;
-            if (xhr.status !== 204) {
+            if (!ok) {
                 if (leaving && window.confirm("Save failed. Leave without saving?")) {
                     window.location.href = leaving;
                 }
@@ -58,8 +73,7 @@
             saved = sent;
             if (current === saved || leaving) save();
             else schedule();
-        };
-        xhr.send(payload());
+        }
     }
 
     function schedule() {
@@ -80,6 +94,10 @@
         window.scrollTo(0, Math.round(initial * range()));
         // Compare with the actual restored pixel, avoiding a write on load.
         saved = current = position();
+        if (!window.fetch) {
+            show("Read only");
+            return;
+        }
         show("Saved");
         button.disabled = false;
         button.onclick = function () {
