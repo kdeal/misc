@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 
 	"github.com/kdeal/misc/readwise-lite/internal/reader"
 )
@@ -21,8 +22,11 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"percent": func(p float64) int { return int(math.Round(100 * p)) },
 }).ParseFS(assets, "templates/*.html"))
 
+var articleID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+
 type library interface {
 	List(context.Context, string, string) (reader.Page, error)
+	Article(context.Context, string) (reader.Article, error)
 }
 
 type handler struct{ library library }
@@ -31,6 +35,7 @@ func NewHandler(lib library) http.Handler {
 	h := handler{lib}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.list)
+	mux.HandleFunc("GET /articles/{id}", h.read)
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -79,6 +84,29 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 		shelf
 		More shelf
 	}{page, s, shelf{s.Location, page.Next}})
+}
+
+func (h handler) read(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !articleID.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	a, err := h.library.Article(r.Context(), id)
+	if err != nil {
+		readerError(w, err)
+		return
+	}
+	body, err := readingView(a.HTML)
+	if err != nil || body == "" {
+		http.Error(w, "Reader has no article text available yet. Try again later.", http.StatusBadGateway)
+		return
+	}
+	render(w, "article.html", struct {
+		reader.Article
+		Body template.HTML
+		Back shelf
+	}{a, body, selected(r)})
 }
 
 func render(w http.ResponseWriter, name string, data any) {

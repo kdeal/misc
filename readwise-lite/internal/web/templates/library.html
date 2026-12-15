@@ -12,10 +12,10 @@
   {{if eq .Location "archive"}}<b>Archive</b>{{else}}<a href="/?location=archive">Archive</a>{{end}}
 </div>
 {{range .Articles}}
-<div class="item">
+<a class="item" href="/articles/{{.ID}}{{$.Query}}">
   <strong>{{template "title" .}}</strong>
   <span class="meta">{{if .Author}}{{.Author}} &middot; {{end}}{{if .Words}}{{.Words}} words &middot; {{end}}{{if .Progress}}{{percent .Progress}}% read{{else}}Unread{{end}}</span>
-</div>
+</a>
 {{else}}
 <p>No articles here.</p>
 {{end}}
