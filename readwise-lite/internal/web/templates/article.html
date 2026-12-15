@@ -3,10 +3,13 @@
 <head>{{template "head"}}<title>{{template "title" .}}</title></head>
 <body class="reading">
 <div class="bar">
+  <button id="save" type="button" data-progress="{{.Progress}}" data-url="/articles/{{.ID}}/progress" disabled>Reader {{percent .Progress}}%</button>
   <a id="library" href="/{{.Back.Query}}">&larr; Reading list</a>
 </div>
+<noscript>Enable JavaScript to resume and save your place.</noscript>
 <h1>{{template "title" .}}</h1>
 <div class="meta byline">{{if .Author}}{{.Author}}{{end}}{{if .Words}}{{if .Author}} &middot; {{end}}{{.Words}} words{{end}}</div>
 <div>{{.Body}}</div>
+<script src="/progress.js"></script>
 </body>
 </html>
