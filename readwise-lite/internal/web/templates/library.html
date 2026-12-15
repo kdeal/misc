@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head"}}<title>Reading list</title></head>
+<body>
+<div class="kicker">Readwise Reader</div>
+<h1>Reading list</h1>
+<div class="nav">
+  {{if .Location}}<a href="/">All</a>{{else}}<b>All</b>{{end}}
+  {{if eq .Location "new"}}<b>New</b>{{else}}<a href="/?location=new">New</a>{{end}}
+  {{if eq .Location "later"}}<b>Later</b>{{else}}<a href="/?location=later">Later</a>{{end}}
+  {{if eq .Location "shortlist"}}<b>Shortlist</b>{{else}}<a href="/?location=shortlist">Shortlist</a>{{end}}
+  {{if eq .Location "archive"}}<b>Archive</b>{{else}}<a href="/?location=archive">Archive</a>{{end}}
+</div>
+{{range .Articles}}
+<div class="item">
+  <strong>{{template "title" .}}</strong>
+  <span class="meta">{{if .Author}}{{.Author}} &middot; {{end}}{{if .Words}}{{.Words}} words &middot; {{end}}{{if .Progress}}{{percent .Progress}}% read{{else}}Unread{{end}}</span>
+</div>
+{{else}}
+<p>No articles here.</p>
+{{end}}
+{{if .Next}}<a class="more" href="/{{.More.Query}}">More articles &rarr;</a>{{end}}
+</body>
+</html>

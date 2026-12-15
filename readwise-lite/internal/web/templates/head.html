@@ -1,0 +1,22 @@
+{{define "head"}}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { margin: 0 auto; max-width: 34em; padding: 0 5% 2em; color: black; background: white; font: 21px/1.5 Georgia, serif; word-wrap: break-word }
+a { color: black }
+h1, h2, h3 { line-height: 1.15 }
+h1 { font-size: 1.7em; margin: .4em 0 }
+h2 { font-size: 1.3em }
+.kicker, .meta, .nav, .bar { font: .78em/1.4 sans-serif }
+.kicker { text-transform: uppercase; letter-spacing: .16em; margin: 2em 0 .5em; font-weight: bold }
+.nav { border-top: 3px solid; border-bottom: 1px solid; padding: .45em 0 }
+.nav a, .nav b { display: inline-block; padding: .55em .45em; text-decoration: none }
+.nav b { background: black; color: white }
+.item { display: block; padding: 1em 0; border-bottom: 1px solid; text-decoration: none }
+.item strong { display: block; font-size: 1.15em; line-height: 1.2; margin-bottom: .3em }
+.meta { display: block }
+.more { display: block; text-align: center; padding: .8em; margin-top: 1em; border: 2px solid; text-decoration: none }
+@media (max-width: 420px) { body { font-size: 18px } }
+</style>
+{{end}}
+{{define "title"}}{{if .Title}}{{.Title}}{{else}}Untitled article{{end}}{{end}}
