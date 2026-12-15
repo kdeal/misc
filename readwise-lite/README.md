@@ -29,6 +29,31 @@ library, change progress, edit tags and archive articles. Restrict the port to y
 firewall and keep it off the public internet. The Go server sends the token
 only to Readwise over HTTPS. Never enter it on the Kindle.
 
+## Try the sample library
+
+Run `go run ./cmd/fake-readwise` from this directory and open
+<http://127.0.0.1:8091/>. This starts the Kindle frontend and a fake Reader
+API together. It ignores `READWISE_TOKEN` and uses only local sample data.
+For a physical Kindle on your private network, pass `-addr 192.168.1.20:8091`
+with your computer's LAN address and open that address on the Kindle.
+
+Choose **Later**, open **The hour between tides**, scroll a few screens and
+wait for **Saved**. Return to **Reading list** and reopen the article in a
+second browser connected to the same server. The position should match.
+The sample library includes 13 articles, so **All** also exercises pagination.
+Restart the fake server to reset progress.
+
+The fake implements the subset of Reader v3 used here. The list accepts
+`id`, `category`, `location`, `limit`, `pageCursor` and `withHtmlContent`.
+To simulate a save from a second device and inspect the result, run
+
+```sh
+api=http://127.0.0.1:8091/api/v3
+curl -H 'Authorization: Token demo' -H 'Content-Type: application/json' \
+  -X PATCH -d '{"reading_progress":0.42}' "$api/update/tide/"
+curl -H 'Authorization: Token demo' "$api/list/?id=tide&withHtmlContent=true"
+```
+
 ## Verify on a Paperwhite
 
 1. Connect the Kindle and computer to the same Wi-Fi. Stop the loopback
