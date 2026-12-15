@@ -29,6 +29,19 @@ library, change progress, edit tags and archive articles. Restrict the port to y
 firewall and keep it off the public internet. The Go server sends the token
 only to Readwise over HTTPS. Never enter it on the Kindle.
 
+## Manage an article
+
+Tap **Manage** in the reading bar. Enter one tag name and tap **Add tag**,
+or tap **Remove** beside a tag. **Archive article** moves the item to
+**Archive** and returns you to the same reading list filter and page.
+Tags and reading progress stay intact. Tap **Resume
+reading** to return to your place. You can try all three actions in the
+sample library.
+
+Reader replaces tags as a list. The server fetches the latest tag names
+before each change. Avoid simultaneous edits on two devices because a
+change between that read and the update can be overwritten.
+
 ## Try the sample library
 
 Run `go run ./cmd/fake-readwise` from this directory and open
