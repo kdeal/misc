@@ -45,7 +45,7 @@ func request(h http.Handler, method, path, body string) *httptest.ResponseRecord
 	return w
 }
 
-func TestBrowseAndSave(t *testing.T) {
+func TestBrowseAndResume(t *testing.T) {
 	f := &fakeLibrary{article: reader.Article{
 		ID: "doc-1", Title: "<script>bad()</script>", Author: "A & B", Progress: 0.2,
 		HTML: `<p onclick="bad()">A &amp; <em>B</em> <a href="javascript:bad()">link</a></p>
@@ -68,7 +68,7 @@ func TestBrowseAndSave(t *testing.T) {
 	}
 	w = request(h, "GET", "/articles/doc-1?location=later", "")
 	page := w.Body.String()
-	for _, want := range []string{`href="/?location=later"`, `<p>A &amp; <em>B</em> link</p>`} {
+	for _, want := range []string{`href="/?location=later"`, `data-progress="0.625"`, `data-url="/articles/doc-1/progress"`, `src="/progress.js"`, `<p>A &amp; <em>B</em> link</p>`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page missing %q", want)
 		}
@@ -80,6 +80,9 @@ func TestBrowseAndSave(t *testing.T) {
 	}
 	if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Error("article could be cached")
+	}
+	if js := request(h, "GET", "/progress.js", ""); js.Code != 200 || !strings.Contains(js.Header().Get("Content-Type"), "javascript") {
+		t.Error("listener unavailable")
 	}
 }
 

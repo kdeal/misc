@@ -18,7 +18,7 @@ import (
 	"github.com/kdeal/misc/readwise-lite/internal/reader"
 )
 
-//go:embed templates/*.html
+//go:embed templates/*.html progress.js
 var assets embed.FS
 
 var pages = template.Must(template.New("").Funcs(template.FuncMap{
@@ -41,6 +41,9 @@ func NewHandler(lib library) http.Handler {
 	mux.HandleFunc("GET /{$}", h.list)
 	mux.HandleFunc("GET /articles/{id}", h.read)
 	mux.HandleFunc("POST /articles/{id}/progress", h.save)
+	mux.HandleFunc("GET /progress.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, assets, "progress.js")
+	})
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")

@@ -16,3 +16,6 @@ Rust command-line tool that streamlines and automates pieces of a personal workf
 
 ## mimir_utils
 Go-based command-line utilities for exploring Mimir and Prometheus TSDB blocks.
+
+## readwise-lite
+[Go web app](readwise-lite/) for reading Readwise Reader articles and syncing progress from a Kindle Paperwhite.
