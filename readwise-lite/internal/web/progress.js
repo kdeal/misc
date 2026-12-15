@@ -104,7 +104,7 @@
             track();
             save();
         };
-        library.onclick = function () {
+        library.onclick = document.getElementById("manage").onclick = function () {
             track();
             leaving = this.href;
             save();

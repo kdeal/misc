@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head"}}<title>Manage article</title></head>
+<body class="manage">
+<div class="nav"><a href="/articles/{{.ID}}{{.Back.Query}}">&larr; Resume reading</a> <a href="/{{.Back.Query}}">Reading list</a></div>
+<h1>{{template "title" .}}</h1>
+<h2>Tags</h2>
+{{range $tag := .Tags}}
+<form method="post">
+  <input type="hidden" name="tag" value="{{$tag.Name}}">
+  {{$tag.Name}} <button name="action" value="remove" aria-label="Remove {{$tag.Name}}">Remove</button>
+</form>
+{{else}}<p>No tags yet.</p>{{end}}
+<form method="post">
+  <input name="tag" required size="16" placeholder="Tag name" aria-label="Tag name">
+  <button name="action" value="add">Add tag</button>
+</form>
+<hr>
+{{if eq .Location "archive"}}<p>Archived · <a href="/?location=archive">View archive</a></p>
+{{else}}<form method="post"><button name="action" value="archive">Archive article</button></form>{{end}}
+</body></html>
