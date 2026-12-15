@@ -4,10 +4,13 @@ package web
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"html/template"
+	"io"
 	"log/slog"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -27,6 +30,7 @@ var articleID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 type library interface {
 	List(context.Context, string, string) (reader.Page, error)
 	Article(context.Context, string) (reader.Article, error)
+	Save(context.Context, string, float64) error
 }
 
 type handler struct{ library library }
@@ -36,6 +40,7 @@ func NewHandler(lib library) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.list)
 	mux.HandleFunc("GET /articles/{id}", h.read)
+	mux.HandleFunc("POST /articles/{id}/progress", h.save)
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -107,6 +112,33 @@ func (h handler) read(w http.ResponseWriter, r *http.Request) {
 		Body template.HTML
 		Back shelf
 	}{a, body, selected(r)})
+}
+
+func (h handler) save(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !articleID.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
+		http.Error(w, "Expected application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	var input struct {
+		Progress *float64 `json:"reading_progress"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF ||
+		input.Progress == nil || *input.Progress < 0 || *input.Progress > 1 {
+		http.Error(w, "Expected reading_progress between 0 and 1", http.StatusBadRequest)
+		return
+	}
+	if err := h.library.Save(r.Context(), id, *input.Progress); err != nil {
+		readerError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func render(w http.ResponseWriter, name string, data any) {
