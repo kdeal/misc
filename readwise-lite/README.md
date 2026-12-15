@@ -29,6 +29,27 @@ library, change progress, edit tags and archive articles. Restrict the port to y
 firewall and keep it off the public internet. The Go server sends the token
 only to Readwise over HTTPS. Never enter it on the Kindle.
 
+## Docker
+
+From `readwise-lite/`, export `READWISE_TOKEN` as above. Build and run
+locally without installing Go on the host.
+
+```sh
+docker build -t readwise-lite:local .
+docker run --rm --read-only -e READWISE_TOKEN -p 127.0.0.1:8090:8090 readwise-lite:local
+```
+
+Open <http://127.0.0.1:8090/>. The container listens on port 8090 on all
+internal interfaces. To connect a Kindle, replace the host-side `127.0.0.1`
+with the computer's private LAN address and restrict access to the device.
+The image runs as an unprivileged user and needs no volume. Pass the token
+only at runtime.
+
+On changes to this project on `main`, GitHub Actions publishes the Linux
+amd64 image to `ghcr.io/kdeal/readwise-lite` with both `latest` and the
+full commit SHA as tags. After publication you can skip the build and use
+`ghcr.io/kdeal/readwise-lite:latest` in place of `readwise-lite:local`.
+
 ## Manage an article
 
 Tap **Manage** in the reading bar. Enter one tag name and tap **Add tag**,
