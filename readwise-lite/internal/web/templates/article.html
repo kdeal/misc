@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head"}}<title>{{template "title" .}}</title></head>
+<body class="reading">
+<div class="bar">
+  <a id="library" href="/{{.Back.Query}}">&larr; Reading list</a>
+</div>
+<h1>{{template "title" .}}</h1>
+<div class="meta byline">{{if .Author}}{{.Author}}{{end}}{{if .Words}}{{if .Author}} &middot; {{end}}{{.Words}} words{{end}}</div>
+<div>{{.Body}}</div>
+</body>
+</html>
