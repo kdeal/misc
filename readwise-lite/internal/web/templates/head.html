@@ -27,6 +27,9 @@ code { font-size: .85em }
 table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .85em }
 th, td { border: 1px solid; padding: .25em }
 @media (max-width: 420px) { body { font-size: 18px } }
+.manage button, .manage input { font: inherit; background: white; color: black; padding: .45em; border: 1px solid; max-width: 100%; box-sizing: border-box; margin: .25em 0 }
+.manage form { margin: .75em 0 }
+@media (max-width: 390px) { .bar { font-size: 13px; padding: .45em 2% } .bar a { padding-right: .4em } }
 </style>
 {{end}}
 {{define "title"}}{{if .Title}}{{.Title}}{{else}}Untitled article{{end}}{{end}}

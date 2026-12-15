@@ -28,6 +28,9 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 var articleID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 type library interface {
+	Metadata(context.Context, string) (reader.Article, error)
+	SetTags(context.Context, string, []string) error
+	Archive(context.Context, string) error
 	List(context.Context, string, string) (reader.Page, error)
 	Article(context.Context, string) (reader.Article, error)
 	Save(context.Context, string, float64) error
@@ -40,6 +43,8 @@ func NewHandler(lib library) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.list)
 	mux.HandleFunc("GET /articles/{id}", h.read)
+	mux.HandleFunc("GET /articles/{id}/manage", h.manage)
+	mux.HandleFunc("POST /articles/{id}/manage", h.manage)
 	mux.HandleFunc("POST /articles/{id}/progress", h.save)
 	mux.HandleFunc("GET /progress.js", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, assets, "progress.js")

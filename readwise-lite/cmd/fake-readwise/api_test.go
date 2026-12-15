@@ -2,7 +2,9 @@ package main
 
 import (
 	"errors"
+	"github.com/kdeal/misc/readwise-lite/internal/web"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -69,5 +71,48 @@ func TestInvalidRequests(t *testing.T) {
 		if w.Code != tc.want {
 			t.Errorf("%s %s %s returned %d, want %d", tc.method, tc.path, tc.body, w.Code, tc.want)
 		}
+	}
+}
+
+func TestManageArticle(t *testing.T) {
+	s := httptest.NewServer(fakeAPI())
+	defer s.Close()
+	c := reader.NewForTesting(s.URL)
+	h := web.NewHandler(c)
+	ctx := t.Context()
+	if err := c.Save(ctx, "tide", 0.44); err != nil {
+		t.Fatal(err)
+	}
+	submit := func(action, tag string) {
+		t.Helper()
+		values := url.Values{"action": {action}, "tag": {tag}}
+		r := httptest.NewRequest("POST", "/articles/tide/manage?location=later", strings.NewReader(values.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		want := "/articles/tide/manage?location=later"
+		if action == "archive" {
+			want = "/?location=later"
+		}
+		if w.Code != 303 || w.Header().Get("Location") != want {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
+		}
+	}
+	submit("add", "  Coast & sea ")
+	submit("add", "coast & sea")
+	a, err := c.Metadata(ctx, "tide")
+	if err != nil || len(a.Tags) != 2 || a.Tags["Field notes"].Name != "Field notes" {
+		t.Fatalf("add: %+v %v", a, err)
+	}
+	submit("remove", "Field notes")
+	submit("archive", "")
+	a, err = c.Metadata(ctx, "tide")
+	if err != nil || len(a.Tags) != 1 || a.Tags["Coast & sea"].Name != "Coast & sea" || a.Location != "archive" || a.Progress != 0.44 {
+		t.Fatalf("archive: %+v %v", a, err)
+	}
+	submit("remove", "Coast & sea")
+	a, err = c.Metadata(ctx, "tide")
+	if err != nil || len(a.Tags) != 0 {
+		t.Fatalf("remove last: %+v %v", a, err)
 	}
 }

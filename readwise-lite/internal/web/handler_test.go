@@ -12,6 +12,7 @@ import (
 )
 
 type fakeLibrary struct {
+	library
 	article                   reader.Article
 	location, cursor, savedID string
 	saveErr                   error
