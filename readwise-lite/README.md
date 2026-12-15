@@ -67,6 +67,30 @@ curl -H 'Authorization: Token demo' -H 'Content-Type: application/json' \
 curl -H 'Authorization: Token demo' "$api/list/?id=tide&withHtmlContent=true"
 ```
 
+## Capture the Paperwhite preview
+
+The optional capture script needs Go, Node.js 20+, Playwright with Chromium,
+and FFmpeg with libx264. From this directory, run
+
+```sh
+npm install --no-save --no-package-lock playwright@1.62.1
+npx playwright install chromium
+just capture
+```
+
+Without `just`, use `node scripts/capture.cjs`. You can pass an output
+directory as the first argument. To use an existing Chromium installation,
+set `CHROMIUM_PATH` to its executable path and skip the browser installation.
+
+The script starts a fresh fake server on an ephemeral loopback port and
+writes `library.png`, `article.png` `manage.png` and `walkthrough.mp4` under `captures/`.
+It drives the real page in Chromium, records two scrolls and checks that
+reopening the article restores the last saved offset. It then adds and removes tags and archives the article. The video combines
+browser screenshots with timed pauses. Each image and video frame is
+1264 × 1680 pixels, approximating a 7-inch, 300 ppi Paperwhite Signature
+Edition with a 632 × 840 CSS viewport at 2× scale. Browser controls, Kindle
+font rendering and e-ink refresh behavior need a real device to verify.
+
 ## Verify on a Paperwhite
 
 1. Connect the Kindle and computer to the same Wi-Fi. Stop the loopback
