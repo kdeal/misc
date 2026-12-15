@@ -5,9 +5,9 @@
 <div class="nav"><a href="/articles/{{.ID}}{{.Back.Query}}">&larr; Resume reading</a> <a href="/{{.Back.Query}}">Reading list</a></div>
 <h1>{{template "title" .}}</h1>
 <h2>Tags</h2>
-{{range $key, $tag := .Tags}}
+{{range $tag := .Tags}}
 <form method="post">
-  <input type="hidden" name="tag" value="{{$key}}">
+  <input type="hidden" name="tag" value="{{$tag.Name}}">
   {{$tag.Name}} <button name="action" value="remove" aria-label="Remove {{$tag.Name}}">Remove</button>
 </form>
 {{else}}<p>No tags yet.</p>{{end}}

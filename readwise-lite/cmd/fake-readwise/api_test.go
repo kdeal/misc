@@ -98,7 +98,18 @@ func TestManageArticle(t *testing.T) {
 			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
 		}
 	}
+	// Keep a form open while another tab changes the tag list.
+	checkForm := func() {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/articles/tide/manage", nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `name="tag" value="Field notes"`) {
+			t.Fatalf("missing stable removal target: %s", w.Body)
+		}
+	}
+	checkForm()
 	submit("add", "  Coast & sea ")
+	checkForm()
 	submit("add", "coast & sea")
 	a, err := c.Metadata(ctx, "tide")
 	if err != nil || len(a.Tags) != 2 || a.Tags["Field notes"].Name != "Field notes" {

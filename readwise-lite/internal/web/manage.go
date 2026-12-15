@@ -57,8 +57,8 @@ func (h handler) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	names := make([]string, 0, len(a.Tags)+1)
 	changed := false
-	for key, t := range a.Tags {
-		if action == "remove" && key == tag {
+	for _, t := range a.Tags {
+		if action == "remove" && t.Name == tag {
 			changed = true
 			continue
 		}
