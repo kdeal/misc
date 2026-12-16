@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>{{template "head"}}<title>Log in · Readwise Lite</title></head>
+<body class="manage">
+<div class="kicker">Readwise Lite</div>
+<h1>Log in</h1>
+<form method="post" action="/login">
+  <label for="password">Password</label><br>
+  <input type="password" id="password" name="password" required autocomplete="current-password">
+  {{if .}}<p role="alert">Incorrect password. Try again.</p>{{end}}
+  <button type="submit" class="more">Log in</button>
+</form>
+</body>
+</html>

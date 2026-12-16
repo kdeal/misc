@@ -15,7 +15,9 @@ it at the hidden prompt so it stays out of shell history.
 ```sh
 read -rs -p 'Readwise token: ' READWISE_TOKEN
 echo
-export READWISE_TOKEN
+read -rs -p 'Library password: ' READWISE_LITE_PASSWORD
+echo
+export READWISE_TOKEN READWISE_LITE_PASSWORD
 go run ./cmd/readwise-lite
 ```
 
@@ -24,19 +26,25 @@ run `go build -o readwise-lite ./cmd/readwise-lite` and start
 `./readwise-lite` with the same environment.
 
 **Only use a trusted private network.** The default listener is loopback only.
-There is no app login or TLS. Anyone who can reach the server can read your
-library, change progress, edit tags and archive articles. Restrict the port to your Kindle with your
+Log in with your library password. Choose a strong password distinct from
+the API token. Existing deployments must set `READWISE_LITE_PASSWORD`
+before upgrading. Allow cookies in the browser. Clear the site cookies to
+sign out on one device or restart the server to invalidate all sessions.
+
+Plain HTTP exposes passwords and cookies to network observers. Use an HTTPS
+reverse proxy that sets `X-Forwarded-Proto` to `https` for secure cookies.
+Restrict the port to your Kindle with your
 firewall and keep it off the public internet. The Go server sends the token
 only to Readwise over HTTPS. Never enter it on the Kindle.
 
 ## Docker
 
-From `readwise-lite/`, export `READWISE_TOKEN` as above. Build and run
+From `readwise-lite/`, export both variables as above. Build and run
 locally without installing Go on the host.
 
 ```sh
 docker build -t readwise-lite:local .
-docker run --rm --read-only -e READWISE_TOKEN -p 127.0.0.1:8090:8090 readwise-lite:local
+docker run --rm --read-only -e READWISE_TOKEN -e READWISE_LITE_PASSWORD -p 127.0.0.1:8090:8090 readwise-lite:local
 ```
 
 Open <http://127.0.0.1:8090/>. The container listens on port 8090 on all
@@ -64,6 +72,8 @@ before each change. Avoid simultaneous edits on two devices because a
 change between that read and the update can be overwritten.
 
 ## Try the sample library
+
+Use **demo** as the sample library password. The fake API keeps its own demo token.
 
 Run `go run ./cmd/fake-readwise` from this directory and open
 <http://127.0.0.1:8091/>. This starts the Kindle frontend and a fake Reader
