@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"log/slog"
 	"net/http"
@@ -24,16 +25,22 @@ func main() {
 		os.Exit(1)
 	}
 
-	password := os.Getenv("READWISE_LITE_PASSWORD")
-	if strings.TrimSpace(password) == "" || password == token {
-		slog.Error("set READWISE_LITE_PASSWORD to a password distinct from the Readwise token")
+	var passwords []string
+	if json.Unmarshal([]byte(os.Getenv("READWISE_LITE_PASSWORDS")), &passwords) != nil || len(passwords) == 0 {
+		slog.Error("set READWISE_LITE_PASSWORDS to a nonempty JSON array of passwords")
 		os.Exit(1)
+	}
+	for _, password := range passwords {
+		if strings.TrimSpace(password) == "" || password == token {
+			slog.Error("library passwords must be nonblank and distinct from the Readwise token")
+			os.Exit(1)
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	server := &http.Server{
 		Addr:         *addr,
-		Handler:      web.WithPassword(web.NewHandler(reader.New(token)), password),
+		Handler:      web.WithPasswords(web.NewHandler(reader.New(token)), token, passwords...),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,

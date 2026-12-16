@@ -10,14 +10,16 @@ connection to Reader and no database.
 
 From `readwise-lite/` with Go 1.26.5 or newer, get a
 [Readwise access token](https://readwise.io/access_token). In Bash, enter
-it at the hidden prompt so it stays out of shell history.
+it at the hidden prompt so it stays out of shell history. At the second
+prompt enter a JSON array such as `["first password","second password"]`.
+Use your own strong passwords. A single password uses a one-item array.
 
 ```sh
 read -rs -p 'Readwise token: ' READWISE_TOKEN
 echo
-read -rs -p 'Library password: ' READWISE_LITE_PASSWORD
+read -rs -p 'Library passwords (JSON array): ' READWISE_LITE_PASSWORDS
 echo
-export READWISE_TOKEN READWISE_LITE_PASSWORD
+export READWISE_TOKEN READWISE_LITE_PASSWORDS
 go run ./cmd/readwise-lite
 ```
 
@@ -27,9 +29,12 @@ run `go build -o readwise-lite ./cmd/readwise-lite` and start
 
 **Only use a trusted private network.** The default listener is loopback only.
 Log in with your library password. Choose a strong password distinct from
-the API token. Existing deployments must set `READWISE_LITE_PASSWORD`
-before upgrading. Allow cookies in the browser. Clear the site cookies to
-sign out on one device or restart the server to invalidate all sessions.
+the API token. Existing deployments must set `READWISE_LITE_PASSWORDS`
+before upgrading. Allow cookies in the browser. All passwords grant the same access to one library.
+Signed session cookies last until the browser clears them or 30 days pass.
+Servers with the same token and passwords share sessions across restarts
+without storing session data. Remove a password and redeploy all instances
+to revoke its cookies. Rotating the Readwise token invalidates all cookies.
 
 Plain HTTP exposes passwords and cookies to network observers. Use an HTTPS
 reverse proxy that sets `X-Forwarded-Proto` to `https` for secure cookies.
@@ -44,7 +49,7 @@ locally without installing Go on the host.
 
 ```sh
 docker build -t readwise-lite:local .
-docker run --rm --read-only -e READWISE_TOKEN -e READWISE_LITE_PASSWORD -p 127.0.0.1:8090:8090 readwise-lite:local
+docker run --rm --read-only -e READWISE_TOKEN -e READWISE_LITE_PASSWORDS -p 127.0.0.1:8090:8090 readwise-lite:local
 ```
 
 Open <http://127.0.0.1:8090/>. The container listens on port 8090 on all

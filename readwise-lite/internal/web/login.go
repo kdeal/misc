@@ -1,21 +1,56 @@
 package web
 
 import (
-	"crypto/rand"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
-// WithPassword protects the entire single-user library. A fresh random
-// credential on each startup invalidates cookies from previous runs.
-func WithPassword(next http.Handler, password string) http.Handler {
-	if strings.TrimSpace(password) == "" {
-		panic("missing library password")
+// Each password has a separate signing key derived from the existing server
+// secret. Removing a password revokes only cookies issued for that password.
+type credential struct {
+	digest [32]byte
+	key    []byte
+}
+
+func (c credential) sign(expiry string) string {
+	mac := hmac.New(sha256.New, c.key)
+	mac.Write([]byte(expiry))
+	return expiry + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func validSession(value string, credentials []credential) bool {
+	expiry, _, ok := strings.Cut(value, ".")
+	until, err := strconv.ParseInt(expiry, 10, 64)
+	if !ok || err != nil || until <= time.Now().Unix() {
+		return false
 	}
-	expected := sha256.Sum256([]byte(password))
-	session := rand.Text()
+	for _, c := range credentials {
+		if hmac.Equal([]byte(value), []byte(c.sign(expiry))) {
+			return true
+		}
+	}
+	return false
+}
+
+func WithPasswords(next http.Handler, secret string, passwords ...string) http.Handler {
+	if secret == "" || len(passwords) == 0 {
+		panic("missing login configuration")
+	}
+	credentials := make([]credential, len(passwords))
+	for i, p := range passwords {
+		if strings.TrimSpace(p) == "" || p == secret {
+			panic("invalid library password")
+		}
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte("readwise-lite/session/v1:" + p))
+		credentials[i] = credential{sha256.Sum256([]byte(p)), mac.Sum(nil)}
+	}
 	const name = "readwise_lite_session"
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -31,12 +66,17 @@ func WithPassword(next http.Handler, password string) http.Handler {
 					return
 				}
 				got := sha256.Sum256([]byte(r.PostForm.Get("password")))
-				if subtle.ConstantTimeCompare(got[:], expected[:]) != 1 {
+				match := -1
+				for i, c := range credentials {
+					match = subtle.ConstantTimeSelect(subtle.ConstantTimeCompare(got[:], c.digest[:]), i, match)
+				}
+				if match < 0 {
 					w.Header().Set("Content-Type", "text/html; charset=utf-8")
 					w.WriteHeader(http.StatusUnauthorized)
 					render(w, "login.html", true)
 					return
 				}
+				session := credentials[match].sign(strconv.FormatInt(time.Now().Add(30*24*time.Hour).Unix(), 10))
 				http.SetCookie(w, &http.Cookie{Name: name, Value: session, Path: "/", HttpOnly: true, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", SameSite: http.SameSiteLaxMode})
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 			default:
@@ -46,7 +86,7 @@ func WithPassword(next http.Handler, password string) http.Handler {
 			return
 		}
 		cookie, err := r.Cookie(name)
-		if err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(session)) == 1 {
+		if err == nil && validSession(cookie.Value, credentials) {
 			next.ServeHTTP(w, r)
 			return
 		}

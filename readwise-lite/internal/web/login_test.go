@@ -11,7 +11,7 @@ import (
 
 func TestPasswordLogin(t *testing.T) {
 	next := NewHandler(&fakeLibrary{article: reader.Article{ID: "doc", Title: "Private title"}})
-	h := WithPassword(next, "test secret")
+	h := WithPasswords(next, "server", "other", "test secret")
 	for _, path := range []string{"/", "/articles/doc", "/articles/doc/manage", "/progress.js"} {
 		w := request(h, "GET", path, "")
 		if w.Code != 303 || w.Header().Get("Location") != "/login" || strings.Contains(w.Body.String(), "Private title") {
@@ -53,8 +53,24 @@ func TestPasswordLogin(t *testing.T) {
 		t.Fatal("session failed")
 	}
 	w = httptest.NewRecorder()
-	WithPassword(next, "test secret").ServeHTTP(w, r)
+	WithPasswords(next, "server", "test secret").ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatal("session lost on restart or unrelated password change")
+	}
+	for _, handler := range []http.Handler{WithPasswords(next, "server", "other"), WithPasswords(next, "rotated", "test secret")} {
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 303 {
+			t.Fatal("revoked session accepted")
+		}
+	}
+	if login("password=other", "https://example.org").Code != 303 {
+		t.Fatal("first password rejected")
+	}
+	r.Header.Set("Cookie", cookie.Name+"="+cookie.Value+"x")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
 	if w.Code != 303 {
-		t.Fatal("old session accepted after restart")
+		t.Fatal("tampered cookie accepted")
 	}
 }

@@ -29,7 +29,7 @@ func main() {
 	origin := "http://" + addrTCP.String()
 	mux := http.NewServeMux()
 	mux.Handle("/api/v3/", fakeAPI())
-	mux.Handle("/", web.WithPassword(web.NewHandler(reader.NewForTesting(origin)), "demo"))
+	mux.Handle("/", web.WithPasswords(web.NewHandler(reader.NewForTesting(origin)), "demo-only-key", "demo"))
 	fmt.Println(origin)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(listener))
