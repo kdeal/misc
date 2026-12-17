@@ -36,7 +36,7 @@ func TestBuild(t *testing.T) {
 	if manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) == 0 {
 		t.Fatal("expected a standalone app with icons launching at /")
 	}
-	if !strings.Contains(read("index.html"), "<title>Faith · "+manifest.Description+"</title>") {
+	if !strings.Contains(read("index.html"), "<title>Catholic Faith · "+manifest.Description+"</title>") {
 		t.Error("home page does not match the manifest")
 	}
 
@@ -51,7 +51,7 @@ func TestBuild(t *testing.T) {
 	}
 
 	worker := read("sw.js")
-	for _, url := range []string{"/", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
+	for _, url := range []string{"/", "/sacred-heart.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
 			t.Errorf("offline cache missing %s", url)
 		}

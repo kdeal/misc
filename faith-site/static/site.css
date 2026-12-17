@@ -36,13 +36,13 @@ header {
 
 .brand {
   gap: .28em;
-  font-size: clamp(1.65rem, 3vw, 2rem);
+  font-size: clamp(1.35rem, 3vw, 2rem);
   letter-spacing: -.04em;
   font-weight: 600;
 }
 
 .brand img {
-  width: 1.38em;
+  width: 1.65em;
   height: auto;
 }
 
@@ -78,6 +78,7 @@ h1 {
   line-height: 1.03;
 }
 
+h1 span { display: block; }
 em {
   color: #2e6959;
 }
@@ -100,6 +101,13 @@ dialog button:hover { background: #2e6959; }
 
 @media (min-aspect-ratio: 2/3) {
   body::before { background-image: url("/dawn.webp"); }
+  h1 {
+    margin-inline: auto;
+    max-width: 10.5em;
+    text-wrap: balance;
+    font-size: clamp(2rem, min(9vw, 10.8svh), 6.5rem);
+  }
+  h1 span { display: inline; }
 }
 
 @media (display-mode: standalone) {
@@ -110,4 +118,10 @@ dialog button:hover { background: #2e6959; }
   header { padding-top: max(.5rem, env(safe-area-inset-top)); }
   body::before { top: 50%; }
   main { padding-block: .5rem 46svh; }
+}
+
+@media (max-width: 25rem) {
+  header { padding-inline: 4vw; }
+  .brand { font-size: min(5.5vw, 1.35rem); }
+  #install { padding-inline: .8rem; font-size: .825rem; }
 }

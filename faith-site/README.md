@@ -1,4 +1,4 @@
-# Faith
+# Catholic Faith
 
 A mobile-first static site generated with Go's standard library. Go 1.22 or later is the only build requirement. The artwork, icons, styles and scripts are local.
 

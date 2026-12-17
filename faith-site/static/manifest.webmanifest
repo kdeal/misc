@@ -1,7 +1,7 @@
 {
-  "name": "Faith",
-  "short_name": "Faith",
-  "description": "Tools for helping me grow my faith",
+  "name": "Catholic Faith",
+  "short_name": "Catholic Faith",
+  "description": "Tools for helping me grow my Catholic faith",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
