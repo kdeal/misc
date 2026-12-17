@@ -19,3 +19,6 @@ Go-based command-line utilities for exploring Mimir and Prometheus TSDB blocks.
 
 ## readwise-lite
 [Go web app](readwise-lite/) for reading Readwise Reader articles and syncing progress from a Kindle Paperwhite.
+
+## faith-site
+[Mobile-first static site](faith-site/) built with Go templates and installable for offline use.
