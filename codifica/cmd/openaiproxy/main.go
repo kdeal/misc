@@ -32,16 +32,31 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string) (runErr error) {
+type command struct {
+	authClient  *http.Client
+	modelClient *http.Client
+	serve       func(context.Context, ...*http.Server) error
+}
+
+func newCommand() command {
+	// Never follow redirects with credentials or authorization codes.
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return command{
+		authClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: noRedirect},
+		// No whole-request deadline: Responses can be long-lived SSE streams.
+		modelClient: &http.Client{CheckRedirect: noRedirect},
+		serve:       httpserver.Run,
+	}
+}
+
+func run(ctx context.Context, args []string) error { return newCommand().run(ctx, args) }
+
+func (c command) run(ctx context.Context, args []string) (runErr error) {
 	if len(args) == 0 || (args[0] != "login" && args[0] != "serve") {
 		return errors.New("usage: openaiproxy <login|serve> [-credentials path]")
 	}
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	path := flags.String("credentials", filepath.Join(configDir, "codifica", "auth.json"), "private credential file")
+	path := flags.String("credentials", "", "private credential file (default: $XDG_CONFIG_HOME/codifica/auth.json or ~/.config/codifica/auth.json)")
 	var paste *bool
 	var addr *string
 	if args[0] == "login" {
@@ -55,6 +70,22 @@ func run(ctx context.Context, args []string) (runErr error) {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
+	if *path == "" {
+		explicit := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "credentials" {
+				explicit = true
+			}
+		})
+		if explicit {
+			return errors.New("-credentials must not be empty")
+		}
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		*path = filepath.Join(configDir, "codifica", "auth.json")
+	}
 	lock, err := chatgpt.Lock(*path)
 	if err != nil {
 		return err
@@ -65,9 +96,6 @@ func run(ctx context.Context, args []string) (runErr error) {
 	if err != nil {
 		return err
 	}
-	// Never follow redirects with credentials or authorization codes.
-	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	authClient := &http.Client{Timeout: 30 * time.Second, CheckRedirect: noRedirect}
 	if args[0] == "login" {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
@@ -85,7 +113,7 @@ func run(ctx context.Context, args []string) (runErr error) {
 		if err != nil {
 			return err
 		}
-		credential, err := login.Exchange(ctx, authClient, callback)
+		credential, err := login.Exchange(ctx, c.authClient, callback)
 		if err != nil {
 			return err
 		}
@@ -103,15 +131,13 @@ func run(ctx context.Context, args []string) (runErr error) {
 	if _, ok := store.Providers[chatgpt.OpenAI]; !ok {
 		return errors.New("not signed in; run openaiproxy login")
 	}
-	manager := &chatgpt.Manager{Path: *path, Store: store, Client: authClient}
+	manager := &chatgpt.Manager{Path: *path, Store: store, Client: c.authClient}
 	// Drain refreshes and retry dirty persistence before releasing the lock.
 	defer func() { runErr = errors.Join(runErr, manager.Close()) }()
-	// No whole-request deadline: Responses can be long-lived SSE streams.
-	client := &http.Client{CheckRedirect: noRedirect}
-	server := httpserver.New(*addr, chatgpt.NewHandler(manager, client))
+	server := httpserver.New(*addr, chatgpt.NewHandler(manager, c.modelClient))
 	server.ReadHeaderTimeout = 10 * time.Second
 	slog.Info("subscription proxy listening", "address", *addr)
-	return httpserver.Run(ctx, server)
+	return c.serve(ctx, server)
 }
 
 func awaitCallback(ctx context.Context, login *chatgpt.Login, paste bool) (string, error) {

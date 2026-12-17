@@ -1,3 +1,5 @@
+//go:build linux
+
 package chatgpt
 
 import (
@@ -6,7 +8,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strings"
 )
 
 // NewHandler exposes only the Responses endpoint, never a general-purpose
@@ -68,7 +69,8 @@ func NewHandler(manager *Manager, client *http.Client) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(resp.StatusCode)
-		if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		responseType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if responseType == "text/event-stream" {
 			buf := make([]byte, 32*1024)
 			for {
 				n, readErr := resp.Body.Read(buf)
