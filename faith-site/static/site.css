@@ -1,0 +1,127 @@
+:root {
+  background: #fcf8ef;
+  color: #153e38;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  position: relative;
+  isolation: isolate;
+}
+
+body::before {
+  content: "";
+  position: absolute;
+  inset: 42% 0 0;
+  z-index: -1;
+  background: url("/dawn-portrait.webp") center 36% / cover no-repeat;
+  mask-image: linear-gradient(transparent, black 12%);
+}
+
+header, .brand, button {
+  display: flex;
+  align-items: center;
+}
+
+header {
+  justify-content: space-between;
+  padding: max(1.25rem, 4svh, env(safe-area-inset-top))
+           max(6vw, env(safe-area-inset-right)) 0 max(6vw, env(safe-area-inset-left));
+}
+
+.brand {
+  gap: .28em;
+  font-size: clamp(1.35rem, 3vw, 2rem);
+  letter-spacing: -.04em;
+  font-weight: 600;
+}
+
+.brand img {
+  width: 1.65em;
+  height: auto;
+}
+
+button {
+  justify-content: center;
+  gap: .55rem;
+  min-height: 44px;
+  padding: .65rem 1.1rem;
+  font: 550 .9rem system-ui, sans-serif;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #153e385c;
+  border-radius: 2rem;
+  cursor: pointer;
+}
+
+button[hidden] { display: none; }
+button:hover { background: #153e380c; }
+button:focus-visible { outline: 3px solid #ad6518; outline-offset: 3px; }
+
+main {
+  display: grid;
+  align-items: center;
+  padding: 1rem 4vw 49svh;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, min(11.9vw, 10.8svh), 6.5rem);
+  text-align: center;
+  font-weight: 400;
+  letter-spacing: -.05em;
+  line-height: 1.03;
+}
+
+h1 span { display: block; }
+em {
+  color: #2e6959;
+}
+
+dialog {
+  width: min(19rem, 75vw);
+  padding: 2rem;
+  border: none;
+  border-radius: 1.4rem;
+  text-align: center;
+  color: inherit;
+  background: #fcf8ef;
+}
+
+dialog::backdrop { background: #06252280; }
+h2 { margin: .5rem 0; font-size: 2rem; font-weight: 400; }
+p { margin: .75rem 0 1.5rem; font: 1rem/1.5 system-ui, sans-serif; }
+dialog button { background: #153e38; color: white; width: 100%; }
+dialog button:hover { background: #2e6959; }
+
+@media (min-aspect-ratio: 2/3) {
+  body::before { background-image: url("/dawn.webp"); }
+  h1 {
+    margin-inline: auto;
+    max-width: 10.5em;
+    text-wrap: balance;
+    font-size: clamp(2rem, min(9vw, 10.8svh), 6.5rem);
+  }
+  h1 span { display: inline; }
+}
+
+@media (display-mode: standalone) {
+  #install { display: none; }
+}
+
+@media (max-height: 30rem) {
+  header { padding-top: max(.5rem, env(safe-area-inset-top)); }
+  body::before { top: 50%; }
+  main { padding-block: .5rem 46svh; }
+}
+
+@media (max-width: 25rem) {
+  header { padding-inline: 4vw; }
+  .brand { font-size: min(5.5vw, 1.35rem); }
+  #install { padding-inline: .8rem; font-size: .825rem; }
+}
