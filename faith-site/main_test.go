@@ -51,7 +51,7 @@ func TestBuild(t *testing.T) {
 	}
 
 	worker := read("sw.js")
-	for _, url := range []string{"/", "/sacred-heart.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
+	for _, url := range []string{"/", "/chapel.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
 			t.Errorf("offline cache missing %s", url)
 		}
