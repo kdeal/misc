@@ -58,9 +58,10 @@ with the computer's private LAN address and restrict access to the device.
 The image runs as an unprivileged user and needs no volume. Pass the token
 only at runtime.
 
-On changes to this project on `main`, GitHub Actions publishes the Linux
-amd64 image to `ghcr.io/kdeal/readwise-lite` with both `latest` and the
-full commit SHA as tags. After publication you can skip the build and use
+On changes to this project on `main`, GitHub Actions publishes Linux images
+for AMD64 and ARM64 to `ghcr.io/kdeal/readwise-lite`. Both architectures
+share the `latest` and full commit SHA tags. Docker selects the matching
+image automatically. To skip the local build, use
 `ghcr.io/kdeal/readwise-lite:latest` in place of `readwise-lite:local`.
 
 ## Manage an article
