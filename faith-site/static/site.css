@@ -150,7 +150,7 @@ a { color: inherit; }
   grid-area: 1 / 1 / 3 / 2;
   width: min(88%, 40rem);
   margin: 0 auto;
-  padding: var(--top-inset) 0 max(2rem, env(safe-area-inset-bottom));
+  padding: calc(var(--top-inset) + 1.25rem) 0 max(2rem, env(safe-area-inset-bottom));
 }
 
 .prayer-title {
