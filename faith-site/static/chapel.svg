@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      path { fill: #f3eddc; }
+      .peak { fill: #e9b968; }
+    }
+  </style>
   <path fill="#17473f" fill-rule="evenodd" d="M14 74V53Q14 23 50 4 86 23 86 53V66L69 50 49 72 32 56Z M46 23H54V34H65V42H54V59H46V42H35V34H46Z"/>
-  <path fill="#c7842e" d="M14 82 32 64 57 90H14Z"/>
+  <path class="peak" fill="#c7842e" d="M14 82 32 64 57 90H14Z"/>
   <path fill="#17473f" d="M53 76 69 59 86 75V90H66Z"/>
 </svg>

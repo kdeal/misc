@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faith Tools artwork</title>
+  <style>
+    body { margin: 2rem auto; padding: 0 1rem; max-width: 68rem; font: 1rem system-ui; color: #153e38; background: #fcf8ef; }
+    h1 { font: normal 2rem Georgia, serif; }
+    select, a { font: inherit; color: inherit; padding: .5rem; }
+    img { display: block; max-width: 100%; max-height: 70vh; margin: 1rem auto; background: #0b172a; }
+  </style>
+</head>
+<body>
+  <h1>Faith Tools artwork</h1>
+  <label>Image
+    <select>
+      <option>dawn.webp</option>
+      <option>dawn-portrait.webp</option>
+      <option>moonlight.webp</option>
+      <option>moonlight-portrait.webp</option>
+      <option>stars.webp</option>
+    </select>
+  </label>
+  <a download>Download WebP</a>
+  <img alt="Preview of the selected artwork">
+  <script src="landscape.js"></script>
+  <script src="dawn.js"></script>
+  <script src="moonlight.js"></script>
+  <script>
+    const picker = document.querySelector("select");
+    const download = document.querySelector("a");
+    const preview = document.querySelector("img");
+
+    function render() {
+      const name = picker.value;
+      const portrait = name.endsWith("-portrait.webp");
+      const starsOnly = name === "stars.webp";
+      const draw = starsOnly ? drawStars : name.startsWith("dawn") ? drawDawn : drawMoonlight;
+      const url = draw(portrait).toDataURL("image/webp", starsOnly ? 0.90 : 0.76);
+      preview.src = url;
+      if (!url.startsWith("data:image/webp;")) {
+        download.textContent = "Open this file in Chrome or Chromium to export WebP.";
+        return;
+      }
+      download.href = url;
+      download.download = name;
+    }
+
+    picker.addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>

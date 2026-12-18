@@ -1,6 +1,24 @@
 :root {
-  background: #fcf8ef;
-  color: #153e38;
+  color-scheme: light;
+  --paper: #fcf8ef;
+  --ink: #153e38;
+  --body-text: #253b36;
+  --muted: #48665f;
+  --accent: #2e6959;
+  --border: #153e385c;
+  --divider: #153e3833;
+  --hover: #153e380c;
+  --focus: #ad6518;
+  --action: #153e38;
+  --action-hover: #23594d;
+  --on-action: #fffdf7;
+  --backdrop: #06252280;
+  --gold-line: #c7842e80;
+  --portrait: url("/dawn-portrait.webp");
+  --landscape: url("/dawn.webp");
+
+  background: var(--paper);
+  color: var(--ink);
   font-family: Georgia, "Times New Roman", serif;
 }
 
@@ -20,11 +38,11 @@ body {
   position: absolute;
   inset: 47% 0 0;
   z-index: -1;
-  background: url("/dawn-portrait.webp") center 36% / cover no-repeat;
+  background: var(--portrait) center 36% / cover no-repeat;
   mask-image: linear-gradient(transparent, black 12%);
 }
 
-header, .brand, button {
+header, .brand, .controls, button {
   display: flex;
   align-items: center;
 }
@@ -54,14 +72,42 @@ button {
   font: 550 .9rem system-ui, sans-serif;
   color: inherit;
   background: transparent;
-  border: 1px solid #153e385c;
+  border: 1px solid var(--border);
   border-radius: 2rem;
   cursor: pointer;
 }
 
 button[hidden] { display: none; }
-button:hover { background: #153e380c; }
-:focus-visible { outline: 3px solid #ad6518; outline-offset: 3px; }
+header button, .theme { background: var(--paper); }
+button:hover, .theme:hover { background: var(--hover); }
+
+.controls { gap: .625rem; }
+.theme:not([hidden]) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.theme svg > * { display: none; }
+[data-theme="system"] .theme .system,
+[data-theme="light"] .theme .light,
+[data-theme="dark"] .theme .dark { display: block; }
+
+/* Keep the native picker and its keyboard controls over the mode icon. */
+#theme {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 1rem;
+  cursor: pointer;
+  opacity: 0;
+}
+.theme:focus-within,
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 .home {
   display: grid;
@@ -82,7 +128,7 @@ h1 {
 
 h1 span { display: block; }
 em {
-  color: #2e6959;
+  color: var(--accent);
 }
 
 dialog {
@@ -92,17 +138,17 @@ dialog {
   border-radius: 1.4rem;
   text-align: center;
   color: inherit;
-  background: #fcf8ef;
+  background: var(--paper);
 }
 
-dialog::backdrop { background: #06252280; }
+dialog::backdrop { background: var(--backdrop); }
 h2 { margin: .5rem 0; font-size: 2rem; font-weight: 400; }
 dialog p { margin: .75rem 0 1.5rem; font: 1rem/1.5 system-ui, sans-serif; }
-dialog button { background: #153e38; color: white; width: 100%; }
-dialog button:hover { background: #2e6959; }
+dialog button { background: var(--action); color: var(--on-action); width: 100%; }
+dialog button:hover { background: var(--action-hover); }
 
 @media (min-aspect-ratio: 2/3) {
-  .home::before { background-image: url("/dawn.webp"); }
+  .home::before { background-image: var(--landscape); }
   .home h1 {
     margin-inline: auto;
     max-width: 10.5em;
@@ -137,13 +183,13 @@ a { color: inherit; }
   padding: .8rem 1.35rem .8rem 1rem;
   border-radius: 2rem;
   font: 550 1rem system-ui, sans-serif;
-  background: #153e38;
-  color: #fffdf7;
+  background: var(--action);
+  color: var(--on-action);
   box-shadow: 0 4px 12px #35453120;
 }
 .rosary-prayers-link img { filter: brightness(1.55) saturate(.65); }
 .rosary-prayers-link svg { margin-left: .45rem; }
-.rosary-prayers-link:hover { background: #23594d; }
+.rosary-prayers-link:hover { background: var(--action-hover); }
 
 .rosary-prayers {
   /* Share the header row so the title can use the space between its controls. */
@@ -168,9 +214,9 @@ a { color: inherit; }
 }
 .ornament::before, .ornament::after {
   content: "";
-  width: clamp(0px, 44vw - 12rem, 3rem);
+  width: clamp(0px, 44vw - 15rem, 3rem);
   height: 1px;
-  background: #c7842e80;
+  background: var(--gold-line);
 }
 
 .rosary-prayers h1 {
@@ -181,10 +227,15 @@ a { color: inherit; }
   .ornament img { width: 40px; object-fit: contain; }
 }
 
-@media (min-width: 60rem) {
+@media (max-width: 34rem) {
+  body:has(.rosary-prayers) #install { padding: 0; width: 44px; }
+  body:has(.rosary-prayers) #install span { display: none; }
+}
+
+@media (min-width: 66rem) {
   .prayer-title {
     flex-direction: column-reverse;
-    max-width: calc(88vw - 20rem);
+    max-width: calc(88vw - 26rem);
     margin-inline: auto;
     margin-bottom: 0;
   }
@@ -194,12 +245,12 @@ a { color: inherit; }
   margin: 0 0 .25rem auto;
   border: none;
   padding: 0;
-  color: #2e6959;
+  color: var(--accent);
 }
 #expand:hover { background: none; text-decoration: underline; }
 
-details { border-top: 1px solid #153e3833; }
-details:last-of-type { border-bottom: 1px solid #153e3833; }
+details { border-top: 1px solid var(--divider); }
+details:last-of-type { border-bottom: 1px solid var(--divider); }
 summary {
   cursor: pointer;
   list-style: none;
@@ -210,7 +261,7 @@ summary {
 }
 summary::-webkit-details-marker { display: none; }
 summary small {
-  color: #48665f;
+  color: var(--muted);
   font-size: .75em;
   font-style: italic;
   white-space: nowrap;
@@ -227,19 +278,19 @@ summary::after {
   transform: translateY(-70%) rotate(45deg);
 }
 details[open] summary::after { transform: translateY(-25%) rotate(225deg); }
-summary:hover { color: #2e6959; }
+summary:hover { color: var(--accent); }
 
 details p {
   margin: 0 0 1em;
   font-size: clamp(1.2rem, 3vw, 1.4rem);
   line-height: 1.55;
-  color: #253b36;
+  color: var(--body-text);
 }
 details p:last-child { margin-bottom: 1.5rem; }
 .rosary-prayers footer {
   margin-top: 2rem;
   text-align: center;
   font: .875rem/1.5 system-ui, sans-serif;
-  color: #526861;
+  color: var(--muted);
 }
 .rosary-prayers footer a { text-underline-offset: .18em; }
