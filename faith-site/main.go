@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	text "text/template"
 )
 
@@ -28,21 +29,18 @@ func main() {
 }
 
 func build(out string) error {
-	if err := os.MkdirAll(out, 0755); err != nil {
-		return err
-	}
-
 	// Each release gets a cache keyed by the exact pages and assets it serves.
 	hash := sha256.New()
 	var urls []string
 	write := func(name string, data []byte) error {
 		fmt.Fprintf(hash, "%s:%x\n", name, sha256.Sum256(data))
-		url := "/" + name
-		if name == "index.html" {
-			url = "/"
+		// Cloudflare Pages serves index files at their directory URLs.
+		urls = append(urls, strings.TrimSuffix("/"+name, "index.html"))
+		dest := filepath.Join(out, name)
+		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+			return err
 		}
-		urls = append(urls, url)
-		return os.WriteFile(filepath.Join(out, name), data, 0644)
+		return os.WriteFile(dest, data, 0644)
 	}
 
 	assets, err := os.ReadDir("static")
@@ -60,12 +58,34 @@ func build(out string) error {
 		}
 	}
 
-	var buf bytes.Buffer
-	if err := renderHome(out, &buf); err != nil {
+	manifest, err := os.ReadFile(filepath.Join(out, "manifest.webmanifest"))
+	if err != nil {
 		return err
 	}
-	if err := write("index.html", buf.Bytes()); err != nil {
+	var app struct {
+		Name        string
+		Description string
+		ThemeColor  string `json:"theme_color"`
+	}
+	if err := json.Unmarshal(manifest, &app); err != nil {
 		return err
+	}
+	var buf bytes.Buffer
+	for _, page := range []struct{ template, output string }{
+		{"index.html", "index.html"},
+		{"rosary.html", "rosary/index.html"},
+	} {
+		tmpl, err := template.ParseFiles("templates/layout.html", filepath.Join("templates", page.template))
+		if err != nil {
+			return err
+		}
+		buf.Reset()
+		if err := tmpl.Execute(&buf, app); err != nil {
+			return err
+		}
+		if err := write(page.output, buf.Bytes()); err != nil {
+			return err
+		}
 	}
 
 	worker, err := text.ParseFiles("templates/sw.js")
@@ -80,24 +100,4 @@ func build(out string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(out, "sw.js"), buf.Bytes(), 0644)
-}
-
-func renderHome(out string, buf *bytes.Buffer) error {
-	manifest, err := os.ReadFile(filepath.Join(out, "manifest.webmanifest"))
-	if err != nil {
-		return err
-	}
-	var app struct {
-		Name        string
-		Description string
-		ThemeColor  string `json:"theme_color"`
-	}
-	if err := json.Unmarshal(manifest, &app); err != nil {
-		return err
-	}
-	page, err := template.ParseFiles("templates/index.html")
-	if err != nil {
-		return err
-	}
-	return page.Execute(buf, app)
 }

@@ -32,3 +32,20 @@ install.addEventListener("click", async () => {
     : "Open your browser menu and choose Install app or Add to Home screen. If neither appears, try Chrome or Edge.";
   dialog.showModal();
 });
+
+const expand = document.querySelector("#expand");
+if (expand) {
+  const prayers = [...document.querySelectorAll(".rosary details")];
+  const allOpen = () => prayers.every(prayer => prayer.open);
+  function updateLabel() {
+    expand.textContent = allOpen() ? "Collapse all" : "Expand all";
+  }
+
+  expand.hidden = false;
+  expand.addEventListener("click", () => {
+    const open = !allOpen();
+    for (const prayer of prayers) prayer.open = open;
+  });
+  for (const prayer of prayers) prayer.addEventListener("toggle", updateLabel);
+  updateLabel();
+}
