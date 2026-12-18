@@ -33,4 +33,4 @@ On the first online visit, the service worker saves the home page, `/rosary/` an
 
 ## Prayers of the Rosary
 
-The page includes the five [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary) listed by the United States Conference of Catholic Bishops, with a closing versicle and response for the Hail Holy Queen and a separate final prayer. The text lives in `templates/rosary.html` so the build and the app work without fetching content from the USCCB.
+The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The dialogue after the Hail Holy Queen and the final prayer come from [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). The text lives in `templates/rosary.html` so the build and the app work without fetching content from the USCCB.

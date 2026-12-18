@@ -55,8 +55,10 @@ func TestBuild(t *testing.T) {
 		t.Error("home page has no link to the Rosary")
 	}
 	rosary := read("rosary/index.html")
-	if !strings.Contains(rosary, `href="https://www.usccb.org/prayers/prayers-rosary"`) {
-		t.Error("missing prayer source")
+	for _, source := range []string{"prayers/prayers-rosary", "how-to-pray-the-rosary"} {
+		if !strings.Contains(rosary, `href="https://www.usccb.org/`+source+`"`) {
+			t.Errorf("missing USCCB source %s", source)
+		}
 	}
 	prayers := []string{"The Apostles’ Creed", "The Our Father", "The Hail Mary", "The Glory Be", "The Hail Holy Queen", "Final Prayer"}
 	sections := strings.Split(rosary, "<details>")
