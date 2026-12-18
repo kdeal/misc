@@ -78,8 +78,21 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
+	for name, page := range map[string]string{"home": home, "Rosary prayers": prayerPage} {
+		for _, part := range []string{`href="/dark.css"`, `src="/theme.js"`, `<select id="theme"`,
+			`<option value="system"`, `<option value="light"`, `<option value="dark"`} {
+			if !strings.Contains(page, part) {
+				t.Errorf("%s missing theme markup %s", name, part)
+			}
+		}
+	}
+
 	worker := read("sw.js")
-	for _, url := range []string{"/", "/rosary/prayers/", "/rosary.svg", "/chapel.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
+	for _, url := range []string{
+		"/", "/rosary/prayers/", "/rosary.svg", "/chapel.svg", "/manifest.webmanifest",
+		"/site.css", "/dark.css", "/app.js", "/theme.js",
+		"/dawn.webp", "/dawn-portrait.webp", "/moonlight.webp", "/moonlight-portrait.webp", "/stars.webp",
+	} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
 			t.Errorf("offline cache missing %s", url)
 		}

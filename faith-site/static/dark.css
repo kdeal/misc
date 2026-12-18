@@ -1,0 +1,33 @@
+:root {
+  color-scheme: dark;
+  --paper: #0b172a;
+  --ink: #faf5e9;
+  --body-text: #e2e7ef;
+  --muted: #abbdd2;
+  --accent: #f1ce92;
+  --border: #d5e4ff66;
+  --divider: #a0c7ee42;
+  --hover: #19273b;
+  --focus: #ffcf7a;
+  --action: #f1d6a5;
+  --action-hover: #ffebc7;
+  --on-action: #102038;
+  --backdrop: #030814aa;
+  --gold-line: #f1ce9280;
+  --portrait: url("/moonlight-portrait.webp");
+  --landscape: url("/moonlight.webp");
+}
+
+.home::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 44%;
+  z-index: -2;
+  background: url("/stars.webp") center top / 1450px 520px;
+  opacity: .65;
+  mask-image: linear-gradient(transparent, #0009 23%, #0006 50%, black 82%, transparent);
+}
+
+.rosary-prayers-link img { filter: brightness(.4) saturate(.5); }
+.ornament img { filter: brightness(1.45) saturate(.65); }
+dialog { background: #142641; }

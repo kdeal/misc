@@ -12,6 +12,14 @@ go run . -serve localhost:3000
 
 Open [localhost:3000](http://localhost:3000). Restart the command after editing the templates or assets. Run `go test ./...` to check the generated site.
 
+## Regenerate the artwork (optional)
+
+Open [artwork/index.html](artwork/index.html) locally in Chrome or Chromium. Choose an image, click **Download WebP**, and replace the matching file in `static/`. Run `go run .` to rebuild the site.
+
+The scripts in `artwork/` draw both orientations of each scene. `dawn.js` draws the sunrise and birds. `moonlight.js` draws the moon and stars, including the separate transparent `stars.webp` overlay. Both use `landscape.js` for the terrain, lake, and trees.
+
+The Go build uses the saved WebPs. It leaves the entire `artwork/` directory out of `dist/` and the offline cache.
+
 ## Cloudflare Pages
 
 Connect the GitHub repository and use these build settings.
@@ -24,6 +32,10 @@ Connect the GitHub repository and use these build settings.
 | Build output directory | `dist` |
 
 Serve the output at the root of its own HTTPS origin. The service worker and manifest both use `/` as their scope.
+
+## Color theme
+
+Use the circle in the upper right of either page to choose **System**, **Light**, or **Dark**. System is the default and follows changes to the device setting. The browser remembers the selection locally. Both the sunrise and moonlit scenes are available offline.
 
 ## Install and use offline
 
