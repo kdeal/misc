@@ -35,7 +35,7 @@ install.addEventListener("click", async () => {
 
 const expand = document.querySelector("#expand");
 if (expand) {
-  const prayers = [...document.querySelectorAll(".rosary details")];
+  const prayers = [...document.querySelectorAll(".rosary-prayers details")];
   const allOpen = () => prayers.every(prayer => prayer.open);
   function updateLabel() {
     expand.textContent = allOpen() ? "Collapse all" : "Expand all";

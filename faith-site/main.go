@@ -73,7 +73,7 @@ func build(out string) error {
 	var buf bytes.Buffer
 	for _, page := range []struct{ template, output string }{
 		{"index.html", "index.html"},
-		{"rosary.html", "rosary/index.html"},
+		{"rosary-prayers.html", "rosary/prayers/index.html"},
 	} {
 		tmpl, err := template.ParseFiles("templates/layout.html", filepath.Join("templates", page.template))
 		if err != nil {

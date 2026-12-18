@@ -129,9 +129,9 @@ dialog button:hover { background: #2e6959; }
 }
 
 a { color: inherit; }
-.brand, .actions a, .rosary-link { text-decoration: none; }
+.brand, .actions a, .rosary-prayers-link { text-decoration: none; }
 
-.rosary-link {
+.rosary-prayers-link {
   display: flex;
   align-items: center;
   gap: .7rem;
@@ -142,11 +142,11 @@ a { color: inherit; }
   color: #fffdf7;
   box-shadow: 0 4px 12px #35453120;
 }
-.rosary-link img { filter: brightness(1.55) saturate(.65); }
-.rosary-link svg { margin-left: .45rem; }
-.rosary-link:hover { background: #23594d; }
+.rosary-prayers-link img { filter: brightness(1.55) saturate(.65); }
+.rosary-prayers-link svg { margin-left: .45rem; }
+.rosary-prayers-link:hover { background: #23594d; }
 
-.rosary {
+.rosary-prayers {
   width: min(88%, 40rem);
   margin: 0 auto;
   padding: clamp(1.5rem, 4svh, 3rem) 0 max(2rem, env(safe-area-inset-bottom));
@@ -166,7 +166,7 @@ a { color: inherit; }
   background: #c7842e80;
 }
 
-.rosary h1 { font-size: clamp(2rem, 9.4vw, 3.75rem); }
+.rosary-prayers h1 { font-size: clamp(2rem, 9.4vw, 3.75rem); }
 
 .actions, .actions a {
   display: flex;
@@ -230,10 +230,10 @@ details p {
   color: #253b36;
 }
 details p:last-child { margin-bottom: 1.5rem; }
-.rosary footer {
+.rosary-prayers footer {
   margin-top: 2rem;
   text-align: center;
   font: .875rem/1.5 system-ui, sans-serif;
   color: #526861;
 }
-.rosary footer a { text-underline-offset: .18em; }
+.rosary-prayers footer a { text-underline-offset: .18em; }

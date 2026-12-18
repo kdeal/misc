@@ -51,17 +51,17 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(home, `href="/rosary/"`) {
-		t.Error("home page has no link to the Rosary")
+	if !strings.Contains(home, `href="/rosary/prayers/"`) {
+		t.Error("home page has no link to the Rosary prayers")
 	}
-	rosary := read("rosary/index.html")
+	prayerPage := read("rosary/prayers/index.html")
 	for _, source := range []string{"prayers/prayers-rosary", "how-to-pray-the-rosary"} {
-		if !strings.Contains(rosary, `href="https://www.usccb.org/`+source+`"`) {
+		if !strings.Contains(prayerPage, `href="https://www.usccb.org/`+source+`"`) {
 			t.Errorf("missing USCCB source %s", source)
 		}
 	}
 	prayers := []string{"The Apostles’ Creed", "The Our Father", "The Hail Mary", "The Glory Be", "The Hail Holy Queen", "Final Prayer"}
-	sections := strings.Split(rosary, "<details>")
+	sections := strings.Split(prayerPage, "<details>")
 	if len(sections)-1 != len(prayers) {
 		t.Fatalf("got %d prayers, want %d", len(sections)-1, len(prayers))
 	}
@@ -73,7 +73,7 @@ func TestBuild(t *testing.T) {
 	}
 
 	worker := read("sw.js")
-	for _, url := range []string{"/", "/rosary/", "/rosary.svg", "/chapel.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
+	for _, url := range []string{"/", "/rosary/prayers/", "/rosary.svg", "/chapel.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
 			t.Errorf("offline cache missing %s", url)
 		}

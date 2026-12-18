@@ -29,8 +29,8 @@ Serve the output at the root of its own HTTPS origin. The service worker and man
 
 Tap **Install app** in a supported browser. On iPhone or iPad, open the site in Safari, tap **Share**, then **Add to Home Screen**.
 
-On the first online visit, the service worker saves the home page, `/rosary/` and all files from `static/`. Each build derives the cache version from the generated page and assets. After an update downloads, close all open tabs and app windows for the site and reopen it to use the new version.
+On the first online visit, the service worker saves the home page, `/rosary/prayers/` and all files from `static/`. Each build derives the cache version from the generated page and assets. After an update downloads, close all open tabs and app windows for the site and reopen it to use the new version.
 
 ## Prayers of the Rosary
 
-The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The dialogue after the Hail Holy Queen and the final prayer come from [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). The text lives in `templates/rosary.html` so the build and the app work without fetching content from the USCCB.
+The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The dialogue after the Hail Holy Queen and the final prayer come from [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). The text lives in `templates/rosary-prayers.html` so the build and the app work without fetching content from the USCCB.
