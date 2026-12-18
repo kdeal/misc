@@ -212,6 +212,7 @@ summary::before {
   transform: translateY(-50%);
   border: 1.5px solid #b47223;
   border-radius: 50%;
+  background: #b47223;
 }
 summary::after {
   right: .35rem;
@@ -219,7 +220,6 @@ summary::after {
   border-width: 0 1.5px 1.5px 0;
   transform: translateY(-70%) rotate(45deg);
 }
-details[open] summary::before { background: #b47223; }
 details[open] summary::after { transform: translateY(-25%) rotate(225deg); }
 summary:hover { color: #2e6959; }
 
