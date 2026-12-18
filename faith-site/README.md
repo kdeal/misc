@@ -20,16 +20,18 @@ The scripts in `artwork/` draw both orientations of each scene. `dawn.js` draws 
 
 The Go build uses the saved WebPs. It leaves the entire `artwork/` directory out of `dist/` and the offline cache.
 
-## Cloudflare Pages
+## Deploy with Buildkite
 
-Connect the GitHub repository and use these build settings.
+[The repository pipeline](../.buildkite/pipeline.yaml) runs `go test ./...` and `go run .` when `faith-site/` or the pipeline changes. It archives only the contents of `dist/`. On successful builds of `main` outside pull requests and tags, a separate step downloads that archive and deploys it to the existing Cloudflare Pages project `faith-kyledeal`. Node and Wrangler run only in the deployment container.
 
-| Setting | Value |
+Before the first deployment, confirm that the Pages production branch is `main`. If Pages also builds from GitHub, disable automatic Git deployments to avoid publishing each change twice.
+
+Add these [Buildkite secrets](https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets) to the pipeline's cluster. Restrict each secret to this pipeline and the `main` branch using `pipeline_slug` and `build_branch` in the same access policy rule. Only the deploy step requests them. Step-level secrets require Buildkite agent 3.106.0 or later.
+
+| Secret | Value |
 | --- | --- |
-| Framework preset | None |
-| Root directory | `faith-site` |
-| Build command | `go run .` |
-| Build output directory | `dist` |
+| `CLOUDFLARE_ACCOUNT_ID` | ID of the Cloudflare account that owns `faith-kyledeal` |
+| `CLOUDFLARE_API_TOKEN` | API token scoped to that account with **Account → Cloudflare Pages → Edit** permission |
 
 Serve the output at the root of its own HTTPS origin. The service worker and manifest both use `/` as their scope.
 
