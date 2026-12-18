@@ -5,6 +5,7 @@
 }
 
 body {
+  --top-inset: max(1.25rem, 4svh, env(safe-area-inset-top));
   margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
@@ -14,10 +15,10 @@ body {
   isolation: isolate;
 }
 
-body::before {
+.home::before {
   content: "";
   position: absolute;
-  inset: 42% 0 0;
+  inset: 47% 0 0;
   z-index: -1;
   background: url("/dawn-portrait.webp") center 36% / cover no-repeat;
   mask-image: linear-gradient(transparent, black 12%);
@@ -29,20 +30,19 @@ header, .brand, button {
 }
 
 header {
+  grid-area: 1 / 1;
+  align-self: start;
+  z-index: 1;
+  pointer-events: none;
   justify-content: space-between;
-  padding: max(1.25rem, 4svh, env(safe-area-inset-top))
+  padding: var(--top-inset)
            max(6vw, env(safe-area-inset-right)) 0 max(6vw, env(safe-area-inset-left));
 }
 
-.brand {
-  gap: .28em;
-  font-size: clamp(1.35rem, 3vw, 2rem);
-  letter-spacing: -.04em;
-  font-weight: 600;
-}
+header > * { pointer-events: auto; }
 
 .brand img {
-  width: 1.65em;
+  width: clamp(44px, 5vw, 52px);
   height: auto;
 }
 
@@ -61,12 +61,14 @@ button {
 
 button[hidden] { display: none; }
 button:hover { background: #153e380c; }
-button:focus-visible { outline: 3px solid #ad6518; outline-offset: 3px; }
+:focus-visible { outline: 3px solid #ad6518; outline-offset: 3px; }
 
-main {
+.home {
   display: grid;
-  align-items: center;
-  padding: 1rem 4vw 49svh;
+  place-items: center;
+  align-content: center;
+  gap: clamp(1.25rem, 4svh, 2.5rem);
+  padding: 1.5rem 4vw 44svh;
 }
 
 h1 {
@@ -95,17 +97,17 @@ dialog {
 
 dialog::backdrop { background: #06252280; }
 h2 { margin: .5rem 0; font-size: 2rem; font-weight: 400; }
-p { margin: .75rem 0 1.5rem; font: 1rem/1.5 system-ui, sans-serif; }
+dialog p { margin: .75rem 0 1.5rem; font: 1rem/1.5 system-ui, sans-serif; }
 dialog button { background: #153e38; color: white; width: 100%; }
 dialog button:hover { background: #2e6959; }
 
 @media (min-aspect-ratio: 2/3) {
-  body::before { background-image: url("/dawn.webp"); }
-  h1 {
+  .home::before { background-image: url("/dawn.webp"); }
+  .home h1 {
     margin-inline: auto;
     max-width: 10.5em;
     text-wrap: balance;
-    font-size: clamp(2rem, min(9vw, 10.8svh), 6.5rem);
+    font-size: clamp(2rem, min(9vw, 10svh), 6.5rem);
   }
   h1 span { display: inline; }
 }
@@ -115,13 +117,129 @@ dialog button:hover { background: #2e6959; }
 }
 
 @media (max-height: 30rem) {
-  header { padding-top: max(.5rem, env(safe-area-inset-top)); }
-  body::before { top: 50%; }
-  main { padding-block: .5rem 46svh; }
+  body { --top-inset: max(.5rem, env(safe-area-inset-top)); }
+  .home::before { top: 56%; }
+  .home { padding-block: .75rem 36svh; gap: .75rem; }
 }
 
 @media (max-width: 25rem) {
   header { padding-inline: 4vw; }
-  .brand { font-size: min(5.5vw, 1.35rem); }
   #install { padding-inline: .8rem; font-size: .825rem; }
 }
+
+a { color: inherit; }
+.brand, .rosary-prayers-link { text-decoration: none; }
+
+.rosary-prayers-link {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .8rem 1.35rem .8rem 1rem;
+  border-radius: 2rem;
+  font: 550 1rem system-ui, sans-serif;
+  background: #153e38;
+  color: #fffdf7;
+  box-shadow: 0 4px 12px #35453120;
+}
+.rosary-prayers-link img { filter: brightness(1.55) saturate(.65); }
+.rosary-prayers-link svg { margin-left: .45rem; }
+.rosary-prayers-link:hover { background: #23594d; }
+
+.rosary-prayers {
+  /* Share the header row so the title can use the space between its controls. */
+  grid-area: 1 / 1 / 3 / 2;
+  width: min(88%, 40rem);
+  margin: 0 auto;
+  padding: calc(var(--top-inset) + 1.25rem) 0 max(2rem, env(safe-area-inset-bottom));
+}
+
+.prayer-title {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  margin-bottom: 1.25rem;
+}
+
+.ornament {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+}
+.ornament::before, .ornament::after {
+  content: "";
+  width: clamp(0px, 44vw - 12rem, 3rem);
+  height: 1px;
+  background: #c7842e80;
+}
+
+.rosary-prayers h1 {
+  font-size: clamp(2rem, 9.4vw, 3.75rem);
+}
+
+@media (max-width: 22rem) {
+  .ornament img { width: 40px; object-fit: contain; }
+}
+
+@media (min-width: 60rem) {
+  .prayer-title {
+    flex-direction: column-reverse;
+    max-width: calc(88vw - 20rem);
+    margin-inline: auto;
+    margin-bottom: 0;
+  }
+}
+
+#expand {
+  margin: 0 0 .25rem auto;
+  border: none;
+  padding: 0;
+  color: #2e6959;
+}
+#expand:hover { background: none; text-decoration: underline; }
+
+details { border-top: 1px solid #153e3833; }
+details:last-of-type { border-bottom: 1px solid #153e3833; }
+summary {
+  cursor: pointer;
+  list-style: none;
+  position: relative;
+  padding: 1.25rem 1.6rem 1.25rem 0;
+  font-size: clamp(1.3rem, 4vw, 1.65rem);
+  letter-spacing: -.025em;
+}
+summary::-webkit-details-marker { display: none; }
+summary small {
+  color: #48665f;
+  font-size: .75em;
+  font-style: italic;
+  white-space: nowrap;
+}
+summary::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: .5rem;
+  height: .5rem;
+  right: .35rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+}
+details[open] summary::after { transform: translateY(-25%) rotate(225deg); }
+summary:hover { color: #2e6959; }
+
+details p {
+  margin: 0 0 1em;
+  font-size: clamp(1.2rem, 3vw, 1.4rem);
+  line-height: 1.55;
+  color: #253b36;
+}
+details p:last-child { margin-bottom: 1.5rem; }
+.rosary-prayers footer {
+  margin-top: 2rem;
+  text-align: center;
+  font: .875rem/1.5 system-ui, sans-serif;
+  color: #526861;
+}
+.rosary-prayers footer a { text-underline-offset: .18em; }

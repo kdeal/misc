@@ -36,7 +36,11 @@ func TestBuild(t *testing.T) {
 	if manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) == 0 {
 		t.Fatal("expected a standalone app with icons launching at /")
 	}
-	if !strings.Contains(read("index.html"), "<title>Catholic Faith · "+manifest.Description+"</title>") {
+	home := read("index.html")
+	if !strings.Contains(home, "<title>Faith Tools</title>") {
+		t.Error("unexpected home page title")
+	}
+	if !strings.Contains(home, manifest.Description) {
 		t.Error("home page does not match the manifest")
 	}
 
@@ -50,8 +54,32 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
+	if !strings.Contains(home, `href="/rosary/prayers/"`) {
+		t.Error("home page has no link to the Rosary prayers")
+	}
+	prayerPage := read("rosary/prayers/index.html")
+	if !strings.Contains(prayerPage, "<title>Prayers of the Rosary</title>") {
+		t.Error("unexpected Rosary prayers title")
+	}
+	for _, source := range []string{"prayers/prayers-rosary", "how-to-pray-the-rosary"} {
+		if !strings.Contains(prayerPage, `href="https://www.usccb.org/`+source+`"`) {
+			t.Errorf("missing USCCB source %s", source)
+		}
+	}
+	prayers := []string{"The Apostles’ Creed", "The Our Father", "The Hail Mary", "The Glory Be", "The Hail Holy Queen", "Final Prayer"}
+	sections := strings.Split(prayerPage, "<details>")
+	if len(sections)-1 != len(prayers) {
+		t.Fatalf("got %d prayers, want %d", len(sections)-1, len(prayers))
+	}
+	for i, title := range prayers {
+		section, _, ok := strings.Cut(sections[i+1], "</details>")
+		if !ok || !strings.Contains(section, "<summary>"+title) || !strings.Contains(section, "<p>") {
+			t.Errorf("expected %s and its text in prayer %d", title, i+1)
+		}
+	}
+
 	worker := read("sw.js")
-	for _, url := range []string{"/", "/chapel.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
+	for _, url := range []string{"/", "/rosary/prayers/", "/rosary.svg", "/chapel.svg", "/site.css", "/app.js", "/dawn.webp", "/dawn-portrait.webp", "/manifest.webmanifest"} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
 			t.Errorf("offline cache missing %s", url)
 		}
