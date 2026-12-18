@@ -10,6 +10,50 @@ steps:
           image: "ghcr.io/kdeal/devenv-ci"
           propagate-uid-gid: true
 
+  - label: ":golang: Test and build faith-site"
+    key: "faith_site_build"
+    if_changed: "{faith-site/**,.buildkite/pipeline.yaml}"
+    command: |
+      cd faith-site
+      go test ./...
+      go run .
+      tar -czf ../faith-site.tar.gz -C dist .
+    artifact_paths: "faith-site.tar.gz"
+    plugins:
+      - docker#v5.13.0:
+          image: "ghcr.io/kdeal/devenv-ci"
+          propagate-uid-gid: true
+
+  - label: ":cloudflare: Deploy faith-site to Cloudflare Pages"
+    key: "faith_site_deploy"
+    depends_on: "faith_site_build"
+    if_changed: "{faith-site/**,.buildkite/pipeline.yaml}"
+    if: build.branch == "main" && build.pull_request.id == null && build.tag == null
+    concurrency: 1
+    concurrency_group: "faith-site/production"
+    secrets:
+      - CLOUDFLARE_ACCOUNT_ID
+      - CLOUDFLARE_API_TOKEN
+    command: |
+      mkdir /tmp/faith-site
+      tar -xzf faith-site.tar.gz -C /tmp/faith-site
+      cd /tmp
+      npx --yes --ignore-scripts wrangler@4.176.0 pages deploy faith-site \
+        --project-name faith-kyledeal --branch main --commit-hash "$$BUILDKITE_COMMIT"
+    plugins:
+      - artifacts#v1.9.4:
+          step: "faith_site_build"
+          download: "faith-site.tar.gz"
+      - docker#v5.13.0:
+          image: "node:24-bookworm-slim"
+          propagate-uid-gid: true
+          environment:
+            - HOME=/tmp
+            - CI=true
+            - BUILDKITE_COMMIT
+            - CLOUDFLARE_ACCOUNT_ID
+            - CLOUDFLARE_API_TOKEN
+
   - label: ":bricks: :white_check_mark: Linters for models project"
     key: "models_lint"
     command: |
