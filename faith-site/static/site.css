@@ -5,6 +5,7 @@
 }
 
 body {
+  --top-inset: max(1.25rem, 4svh, env(safe-area-inset-top));
   margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
@@ -29,10 +30,16 @@ header, .brand, button {
 }
 
 header {
+  grid-area: 1 / 1;
+  align-self: start;
+  z-index: 1;
+  pointer-events: none;
   justify-content: space-between;
-  padding: max(1.25rem, 4svh, env(safe-area-inset-top))
+  padding: var(--top-inset)
            max(6vw, env(safe-area-inset-right)) 0 max(6vw, env(safe-area-inset-left));
 }
+
+header > * { pointer-events: auto; }
 
 .brand img {
   width: clamp(44px, 5vw, 52px);
@@ -110,7 +117,7 @@ dialog button:hover { background: #2e6959; }
 }
 
 @media (max-height: 30rem) {
-  header { padding-top: max(.5rem, env(safe-area-inset-top)); }
+  body { --top-inset: max(.5rem, env(safe-area-inset-top)); }
   .home::before { top: 56%; }
   .home { padding-block: .75rem 36svh; gap: .75rem; }
 }
@@ -139,9 +146,18 @@ a { color: inherit; }
 .rosary-prayers-link:hover { background: #23594d; }
 
 .rosary-prayers {
+  /* Share the header row so the title can use the space between its controls. */
+  grid-area: 1 / 1 / 3 / 2;
   width: min(88%, 40rem);
   margin: 0 auto;
-  padding: clamp(1.5rem, 4svh, 3rem) 0 max(2rem, env(safe-area-inset-bottom));
+  padding: var(--top-inset) 0 max(2rem, env(safe-area-inset-bottom));
+}
+
+.prayer-title {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  margin-bottom: 1.25rem;
 }
 
 .ornament {
@@ -149,18 +165,29 @@ a { color: inherit; }
   align-items: center;
   justify-content: center;
   gap: .5rem;
-  margin-bottom: .75rem;
 }
 .ornament::before, .ornament::after {
   content: "";
-  width: 3rem;
+  width: clamp(0px, 44vw - 12rem, 3rem);
   height: 1px;
   background: #c7842e80;
 }
 
 .rosary-prayers h1 {
   font-size: clamp(2rem, 9.4vw, 3.75rem);
-  margin-bottom: 1.25rem;
+}
+
+@media (max-width: 22rem) {
+  .ornament img { width: 40px; object-fit: contain; }
+}
+
+@media (min-width: 60rem) {
+  .prayer-title {
+    flex-direction: column-reverse;
+    max-width: calc(88vw - 20rem);
+    margin-inline: auto;
+    margin-bottom: 0;
+  }
 }
 
 #expand {
