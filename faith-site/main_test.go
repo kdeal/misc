@@ -37,7 +37,10 @@ func TestBuild(t *testing.T) {
 		t.Fatal("expected a standalone app with icons launching at /")
 	}
 	home := read("index.html")
-	if !strings.Contains(home, "<title>Catholic Faith · "+manifest.Description+"</title>") {
+	if !strings.Contains(home, "<title>Faith Tools</title>") {
+		t.Error("unexpected home page title")
+	}
+	if !strings.Contains(home, manifest.Description) {
 		t.Error("home page does not match the manifest")
 	}
 
@@ -55,6 +58,9 @@ func TestBuild(t *testing.T) {
 		t.Error("home page has no link to the Rosary prayers")
 	}
 	prayerPage := read("rosary/prayers/index.html")
+	if !strings.Contains(prayerPage, "<title>Prayers of the Rosary</title>") {
+		t.Error("unexpected Rosary prayers title")
+	}
 	for _, source := range []string{"prayers/prayers-rosary", "how-to-pray-the-rosary"} {
 		if !strings.Contains(prayerPage, `href="https://www.usccb.org/`+source+`"`) {
 			t.Errorf("missing USCCB source %s", source)

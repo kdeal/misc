@@ -34,15 +34,8 @@ header {
            max(6vw, env(safe-area-inset-right)) 0 max(6vw, env(safe-area-inset-left));
 }
 
-.brand {
-  gap: .28em;
-  font-size: clamp(1.35rem, 3vw, 2rem);
-  letter-spacing: -.04em;
-  font-weight: 600;
-}
-
 .brand img {
-  width: 1.65em;
+  width: clamp(44px, 5vw, 52px);
   height: auto;
 }
 
@@ -124,7 +117,6 @@ dialog button:hover { background: #2e6959; }
 
 @media (max-width: 25rem) {
   header { padding-inline: 4vw; }
-  .brand { font-size: min(5.5vw, 1.35rem); }
   #install { padding-inline: .8rem; font-size: .825rem; }
 }
 
@@ -189,7 +181,7 @@ summary {
   cursor: pointer;
   list-style: none;
   position: relative;
-  padding: 1.25rem 1.6rem 1.25rem 1.45rem;
+  padding: 1.25rem 1.6rem 1.25rem 0;
   font-size: clamp(1.3rem, 4vw, 1.65rem);
   letter-spacing: -.025em;
 }
@@ -200,21 +192,12 @@ summary small {
   font-style: italic;
   white-space: nowrap;
 }
-summary::before, summary::after {
+summary::after {
   content: "";
   position: absolute;
   top: 50%;
   width: .5rem;
   height: .5rem;
-}
-summary::before {
-  left: 0;
-  transform: translateY(-50%);
-  border: 1.5px solid #b47223;
-  border-radius: 50%;
-  background: #b47223;
-}
-summary::after {
   right: .35rem;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
