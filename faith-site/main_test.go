@@ -58,7 +58,7 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(rosary, `href="https://www.usccb.org/prayers/prayers-rosary"`) {
 		t.Error("missing prayer source")
 	}
-	prayers := []string{"The Apostles’ Creed", "The Our Father", "The Hail Mary", "The Glory Be", "The Hail Holy Queen"}
+	prayers := []string{"The Apostles’ Creed", "The Our Father", "The Hail Mary", "The Glory Be", "The Hail Holy Queen", "Final Prayer"}
 	sections := strings.Split(rosary, "<details>")
 	if len(sections)-1 != len(prayers) {
 		t.Fatalf("got %d prayers, want %d", len(sections)-1, len(prayers))
