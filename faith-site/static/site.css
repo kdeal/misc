@@ -33,7 +33,7 @@ body {
   isolation: isolate;
 }
 
-.home::before {
+.home::before, #session::before {
   content: "";
   position: absolute;
   inset: 47% 0 0;
@@ -148,7 +148,7 @@ dialog button { background: var(--action); color: var(--on-action); width: 100%;
 dialog button:hover { background: var(--action-hover); }
 
 @media (min-aspect-ratio: 2/3) {
-  .home::before { background-image: var(--landscape); }
+  .home::before, #session::before { background-image: var(--landscape); }
   .home h1 {
     margin-inline: auto;
     max-width: 10.5em;
@@ -174,22 +174,38 @@ dialog button:hover { background: var(--action-hover); }
 }
 
 a { color: inherit; }
-.brand, .rosary-prayers-link { text-decoration: none; }
+.brand, .home nav a { text-decoration: none; }
 
-.rosary-prayers-link {
+.home nav {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: .75rem;
+}
+.home nav a {
   display: flex;
   align-items: center;
   gap: .7rem;
   padding: .8rem 1.35rem .8rem 1rem;
   border-radius: 2rem;
   font: 550 1rem system-ui, sans-serif;
+  box-shadow: 0 4px 12px #35453120;
   background: var(--action);
   color: var(--on-action);
-  box-shadow: 0 4px 12px #35453120;
 }
+.home nav a:hover { background: var(--action-hover); }
+.home nav a > :last-child { margin-left: auto; padding-left: .45rem; }
 .rosary-prayers-link img { filter: brightness(1.55) saturate(.65); }
-.rosary-prayers-link svg { margin-left: .45rem; }
-.rosary-prayers-link:hover { background: var(--action-hover); }
+.practice-icon { color: #b46e19; }
+.home .practice-icon { color: #ffca65; }
+
+@media (min-width: 38rem), (min-width: 32rem) and (max-height: 30rem) {
+  .home nav { grid-template-columns: auto auto; }
+}
+@media (max-height: 40rem) {
+  .home nav { gap: .5rem; }
+  .home nav a { font-size: .9rem; padding: .55rem .85rem; gap: .4rem; }
+  .home { padding-top: .75rem; gap: .85rem; }
+}
 
 .rosary-prayers {
   /* Share the header row so the title can use the space between its controls. */
@@ -212,6 +228,7 @@ a { color: inherit; }
   justify-content: center;
   gap: .5rem;
 }
+.ornament .practice-icon { width: 42px; height: 52px; }
 .ornament::before, .ornament::after {
   content: "";
   width: clamp(0px, 44vw - 15rem, 3rem);
@@ -227,7 +244,7 @@ a { color: inherit; }
   .ornament img { width: 40px; object-fit: contain; }
 }
 
-@media (max-width: 34rem) {
+@media (max-width: 34rem), (max-height: 35rem) {
   body:has(.rosary-prayers) #install { padding: 0; width: 44px; }
   body:has(.rosary-prayers) #install span { display: none; }
 }
@@ -241,13 +258,30 @@ a { color: inherit; }
   }
 }
 
+.prayer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: .25rem;
+}
+.prayer-actions a, .practice a:not([data-text]) {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  font: 550 .9rem system-ui, sans-serif;
+  color: var(--accent);
+  text-decoration: none;
+}
 #expand {
-  margin: 0 0 .25rem auto;
   border: none;
   padding: 0;
   color: var(--accent);
 }
-#expand:hover { background: none; text-decoration: underline; }
+#expand:hover, .prayer-actions a:hover, .practice a:not([data-text]):hover {
+  background: none;
+  text-decoration: underline;
+}
 
 details { border-top: 1px solid var(--divider); }
 details:last-of-type { border-bottom: 1px solid var(--divider); }
@@ -281,6 +315,7 @@ details[open] summary::after { transform: translateY(-25%) rotate(225deg); }
 summary:hover { color: var(--accent); }
 
 details p {
+  white-space: pre-line;
   margin: 0 0 1em;
   font-size: clamp(1.2rem, 3vw, 1.4rem);
   line-height: 1.55;
@@ -294,3 +329,181 @@ details p:last-child { margin-bottom: 1.5rem; }
   color: var(--muted);
 }
 .rosary-prayers footer a { text-underline-offset: .18em; }
+
+/* Prayer practice */
+.practice {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+.practice h1:focus { outline: none; }
+#choices p {
+  margin: .5rem auto 1.6rem;
+  font: 1rem/1.5 system-ui, sans-serif;
+  color: var(--muted);
+  text-wrap: balance;
+}
+#choices nav { border-bottom: 1px solid var(--divider); }
+#choices nav a {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-top: 1px solid var(--divider);
+  text-align: left;
+  text-decoration: none;
+  font-size: clamp(1.3rem, 4vw, 1.65rem);
+  letter-spacing: -.025em;
+  padding: clamp(1rem, 2.4svh, 1.5rem) .25rem;
+}
+#choices nav a:hover { color: var(--accent); }
+#choices nav a::after {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  flex: none;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: rotate(45deg);
+}
+#choices small {
+  margin-left: auto;
+  font: .85rem system-ui, sans-serif;
+  letter-spacing: normal;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.read-prayers { margin-top: 1rem; }
+
+.practice:has(#session:not([hidden])) {
+  padding-bottom: max(18svh, env(safe-area-inset-bottom));
+}
+#session::before {
+  top: auto;
+  height: 19svh;
+  background-position: center 34%;
+  mask-image: linear-gradient(transparent, black 25%);
+}
+.practice:has(#session:not([hidden])) .prayer-title { margin-bottom: 0; }
+#session:not([hidden]) {
+  flex: 1;
+  width: min(100%, 30rem);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.practice-progress {
+  display: flex;
+  width: 100%;
+  gap: 1rem;
+  margin-top: 1rem;
+  align-items: center;
+  font: 500 .85rem system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+progress {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--divider);
+}
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+
+.recitation {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  gap: 1.25rem;
+  padding-block: 1.5rem;
+}
+#prompt {
+  font: 500 .94rem/1.5 system-ui, sans-serif;
+  text-wrap: balance;
+  margin: 0;
+  color: var(--muted);
+}
+#passage {
+  font-size: clamp(1.55rem, 7vw, 2.1rem);
+  letter-spacing: -.025em;
+  line-height: 1.38;
+  text-wrap: balance;
+}
+#passage:has(p:nth-child(2)) { font-size: clamp(1.35rem, 6vw, 1.75rem); }
+#passage.full { text-align: left; text-wrap: pretty; }
+#passage p { margin: 0; }
+#passage p + p { margin-top: .4em; }
+#passage .learned { color: var(--muted); }
+#passage button {
+  display: inline;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--border);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#passage button:hover { background: var(--hover); }
+.practice-buttons {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(transparent, var(--paper) 12%);
+  width: 100%;
+  padding-block: .9rem max(.75rem, env(safe-area-inset-bottom));
+}
+.practice-buttons button {
+  margin-inline: auto;
+  color: var(--accent);
+  border: none;
+  touch-action: manipulation;
+}
+#advance {
+  width: 100%;
+  height: 54px;
+  background: var(--action);
+  color: var(--on-action);
+  font-size: 1.05rem;
+  margin-bottom: .25rem;
+}
+#advance:hover, #advance:active { background: var(--action-hover); }
+#hint {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#hint:disabled { opacity: .45; }
+
+@media (max-height: 42rem) {
+  .ornament .practice-icon { height: 36px; }
+  .practice h1 { font-size: 2rem; }
+  .recitation { gap: .65rem; padding-block: .75rem; }
+  .practice-progress { margin-top: .4rem; }
+  .practice:has(#session:not([hidden])) { padding-bottom: 10svh; }
+  #session::before { height: 10svh; }
+}
+
+@media (max-height: 35rem) {
+  .practice:has(#session:not([hidden])) { padding-block: var(--top-inset) 0; }
+  #session::before, .practice:has(#session:not([hidden])) .ornament { display: none; }
+  .practice:has(#session:not([hidden])) .prayer-title {
+    justify-content: center;
+    min-height: 44px;
+    margin-inline: 6.25rem;
+  }
+  .practice h1 { font-size: min(5vw, 2rem); }
+  .practice-buttons { display: flex; gap: .5rem; }
+  .practice-buttons button { flex: 1; }
+  #advance { height: 46px; margin: 0; }
+}

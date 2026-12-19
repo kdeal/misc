@@ -1,0 +1,41 @@
+{{define "title"}}Practice prayers{{end}}
+{{define "description"}}Learn the prayers of the Rosary by heart, one phrase at a time.{{end}}
+{{define "content"}}
+<main class="rosary-prayers practice">
+  <div class="prayer-title">
+    <div class="ornament">{{template "practice-icon"}}</div>
+    <h1 tabindex="-1">Practice <em>prayers</em></h1>
+  </div>
+  <noscript>Turn on JavaScript to practice, or <a href="/rosary/prayers/">read the prayers</a>.</noscript>
+  <div id="choices" hidden>
+    <p>Choose a prayer to learn by heart.</p>
+    <nav aria-label="Choose a prayer">
+      {{range .Prayers}}
+      <a href="#{{.ID}}" data-text="{{.Text}}">
+        <span>{{.Title}}</span>
+        <small>{{len .Phrases}} phrases</small>
+      </a>
+      {{end}}
+    </nav>
+    <a class="read-prayers" href="/rosary/prayers/">Read the prayers</a>
+  </div>
+  <section id="session" aria-label="Prayer practice" hidden>
+    <a href="#" id="change-prayer">Change prayer</a>
+    <div class="practice-progress">
+      <progress aria-label="Prayer progress"></progress>
+      <span id="count"></span>
+    </div>
+    <div class="recitation" aria-live="polite" aria-atomic="true">
+      <p id="prompt"></p>
+      <div id="passage"></div>
+    </div>
+    <div class="practice-buttons">
+      <button id="advance"></button>
+      <button id="hint" hidden>Reveal next word</button>
+      <button id="retry" hidden>Try again</button>
+      <button id="whole">Try the whole prayer</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="/practice.js"></script>
+{{end}}

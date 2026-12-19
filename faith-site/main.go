@@ -15,6 +15,32 @@ import (
 	text "text/template"
 )
 
+type prayer struct {
+	ID, Title, Subtitle string
+	Paragraphs          []paragraph
+}
+
+type paragraph []string
+
+// Keep the reading page's line breaks while joining phrases into prose.
+func (p paragraph) String() string {
+	return strings.ReplaceAll(strings.Join(p, " "), " \n", "\n")
+}
+
+func (p prayer) Phrases() []string {
+	var phrases []string
+	for _, paragraph := range p.Paragraphs {
+		for _, phrase := range paragraph {
+			phrases = append(phrases, strings.TrimSpace(phrase))
+		}
+	}
+	return phrases
+}
+
+func (p prayer) Text() string {
+	return strings.Join(p.Phrases(), "\n")
+}
+
 func main() {
 	serve := flag.String("serve", "", "serve the generated site at this address, e.g. localhost:3000")
 	flag.Parse()
@@ -66,14 +92,23 @@ func build(out string) error {
 		Name        string
 		Description string
 		ThemeColor  string `json:"theme_color"`
+		Prayers     []prayer
 	}
 	if err := json.Unmarshal(manifest, &app); err != nil {
+		return err
+	}
+	prayers, err := os.ReadFile("prayers.json")
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(prayers, &app.Prayers); err != nil {
 		return err
 	}
 	var buf bytes.Buffer
 	for _, page := range []struct{ template, output string }{
 		{"index.html", "index.html"},
 		{"rosary-prayers.html", "rosary/prayers/index.html"},
+		{"practice.html", "rosary/practice/index.html"},
 	} {
 		tmpl, err := template.ParseFiles("templates/layout.html", filepath.Join("templates", page.template))
 		if err != nil {

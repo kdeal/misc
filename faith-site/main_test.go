@@ -58,6 +58,13 @@ func TestBuild(t *testing.T) {
 		t.Error("home page has no link to the Rosary prayers")
 	}
 	prayerPage := read("rosary/prayers/index.html")
+	practice := read("rosary/practice/index.html")
+	if !strings.Contains(home, `href="/rosary/practice/"`) || !strings.Contains(prayerPage, `href="/rosary/practice/"`) {
+		t.Error("expected links to practice from home and Rosary prayers")
+	}
+	if !strings.Contains(practice, `src="/practice.js"`) {
+		t.Error("practice page missing its script")
+	}
 	if !strings.Contains(prayerPage, "<title>Prayers of the Rosary</title>") {
 		t.Error("unexpected Rosary prayers title")
 	}
@@ -68,6 +75,10 @@ func TestBuild(t *testing.T) {
 	}
 	prayers := []string{"The Apostles’ Creed", "The Our Father", "The Hail Mary", "The Glory Be", "The Hail Holy Queen", "Final Prayer"}
 	sections := strings.Split(prayerPage, "<details>")
+	choices := strings.Split(practice, `data-text="`)
+	if len(choices)-1 != len(prayers) {
+		t.Fatalf("got %d practice choices, want %d", len(choices)-1, len(prayers))
+	}
 	if len(sections)-1 != len(prayers) {
 		t.Fatalf("got %d prayers, want %d", len(sections)-1, len(prayers))
 	}
@@ -75,6 +86,19 @@ func TestBuild(t *testing.T) {
 		section, _, ok := strings.Cut(sections[i+1], "</details>")
 		if !ok || !strings.Contains(section, "<summary>"+title) || !strings.Contains(section, "<p>") {
 			t.Errorf("expected %s and its text in prayer %d", title, i+1)
+		}
+		var paragraphs []string
+		for _, part := range strings.Split(section, "<p>")[1:] {
+			paragraph, _, _ := strings.Cut(part, "</p>")
+			paragraphs = append(paragraphs, paragraph)
+		}
+		text, choice, _ := strings.Cut(choices[i+1], `"`)
+		prose := strings.ReplaceAll(strings.Join(paragraphs, " "), "\n", " ")
+		if strings.ReplaceAll(text, "\n", " ") != prose || !strings.Contains(choice, "<span>"+title+"</span>") {
+			t.Errorf("practice text or title differs from the reading page for %s", title)
+		}
+		if !strings.Contains(choice, fmt.Sprintf("<small>%d phrases</small>", len(strings.Split(text, "\n")))) {
+			t.Errorf("wrong phrase count for %s", title)
 		}
 	}
 
@@ -85,7 +109,7 @@ func TestBuild(t *testing.T) {
 	if !strings.HasPrefix(read("favicon.ico"), "\x00\x00\x01\x00") {
 		t.Fatal("expected an ICO file at /favicon.ico")
 	}
-	for name, page := range map[string]string{"home": home, "Rosary prayers": prayerPage} {
+	for name, page := range map[string]string{"home": home, "Rosary prayers": prayerPage, "practice": practice} {
 		for _, icon := range []string{"/favicon-32x32.png", "/chapel.svg"} {
 			if !strings.Contains(page, `rel="icon" href="`+icon+`"`) {
 				t.Errorf("%s missing favicon %s", name, icon)
@@ -101,9 +125,9 @@ func TestBuild(t *testing.T) {
 
 	worker := read("sw.js")
 	for _, url := range []string{
-		"/", "/rosary/prayers/", "/rosary.svg", "/chapel.svg", "/manifest.webmanifest",
+		"/", "/rosary/prayers/", "/rosary/practice/", "/rosary.svg", "/chapel.svg", "/manifest.webmanifest",
 		"/favicon.ico", "/favicon-32x32.png",
-		"/site.css", "/dark.css", "/app.js", "/theme.js",
+		"/site.css", "/dark.css", "/app.js", "/theme.js", "/practice.js",
 		"/dawn.webp", "/dawn-portrait.webp", "/moonlight.webp", "/moonlight-portrait.webp", "/stars.webp",
 	} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
