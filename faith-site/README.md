@@ -37,14 +37,18 @@ Serve the output at the root of its own HTTPS origin. The service worker and man
 
 ## Color theme
 
-Use the circle in the upper right of either page to choose **System**, **Light**, or **Dark**. System is the default and follows changes to the device setting. The browser remembers the selection locally. Both the sunrise and moonlit scenes are available offline.
+Use the circle in the upper right of any page to choose **System**, **Light**, or **Dark**. System is the default and follows changes to the device setting. The browser remembers the selection locally. Both the sunrise and moonlit scenes are available offline.
 
 ## Install and use offline
 
 Tap **Install app** in a supported browser. On iPhone or iPad, open the site in Safari, tap **Share**, then **Add to Home Screen**.
 
-On the first online visit, the service worker saves the home page, `/rosary/prayers/` and all files from `static/`. Each build derives the cache version from the generated page and assets. After an update downloads, close all open tabs and app windows for the site and reopen it to use the new version.
+On the first online visit, the service worker saves the home page, `/rosary/prayers/`, `/rosary/practice/` and all files from `static/`. Each build derives the cache version from the generated pages and assets. After an update downloads, close all open tabs and app windows for the site and reopen it to use the new version.
 
 ## Prayers of the Rosary
 
-The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The dialogue after the Hail Holy Queen and the final prayer come from [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). The text lives in `templates/rosary-prayers.html` so the build and the app work without fetching content from the USCCB.
+Choose **Practice prayers** and read the first phrase aloud. Tap **Hide and recite**, say it from memory, and tap **Show text** to check yourself. Use **Try again** to repeat it. Each new phrase appears with up to two preceding phrases so you can practice the transitions. You can also try the whole prayer at any time.
+
+For a hint, tap any blank or use **Reveal next word**. Hold that button to reveal one word every 450 milliseconds. Release to pause.
+
+The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The dialogue after the Hail Holy Queen and the final prayer come from [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). Both the reading and practice pages use the same text from `prayers.json` at build time.

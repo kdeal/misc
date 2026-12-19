@@ -28,6 +28,16 @@
   mask-image: linear-gradient(transparent, #0009 23%, #0006 50%, black 82%, transparent);
 }
 
-.rosary-prayers-link img { filter: brightness(.4) saturate(.5); }
+.home nav a {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.home nav a:hover {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.practice-icon { color: #ffca65; }
 .ornament img { filter: brightness(1.45) saturate(.65); }
 dialog { background: #142641; }
