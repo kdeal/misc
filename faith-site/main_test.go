@@ -78,7 +78,19 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
+	favicon, err := png.DecodeConfig(strings.NewReader(read("favicon-32x32.png")))
+	if err != nil || favicon.Width != 32 || favicon.Height != 32 {
+		t.Fatal("expected a 32x32 PNG favicon")
+	}
+	if !strings.HasPrefix(read("favicon.ico"), "\x00\x00\x01\x00") {
+		t.Fatal("expected an ICO file at /favicon.ico")
+	}
 	for name, page := range map[string]string{"home": home, "Rosary prayers": prayerPage} {
+		for _, icon := range []string{"/favicon-32x32.png", "/chapel.svg"} {
+			if !strings.Contains(page, `rel="icon" href="`+icon+`"`) {
+				t.Errorf("%s missing favicon %s", name, icon)
+			}
+		}
 		for _, part := range []string{`href="/dark.css"`, `src="/theme.js"`, `<select id="theme"`,
 			`<option value="system"`, `<option value="light"`, `<option value="dark"`} {
 			if !strings.Contains(page, part) {
@@ -90,6 +102,7 @@ func TestBuild(t *testing.T) {
 	worker := read("sw.js")
 	for _, url := range []string{
 		"/", "/rosary/prayers/", "/rosary.svg", "/chapel.svg", "/manifest.webmanifest",
+		"/favicon.ico", "/favicon-32x32.png",
 		"/site.css", "/dark.css", "/app.js", "/theme.js",
 		"/dawn.webp", "/dawn-portrait.webp", "/moonlight.webp", "/moonlight-portrait.webp", "/stars.webp",
 	} {
