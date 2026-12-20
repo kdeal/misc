@@ -36,7 +36,7 @@ body {
 .home::before, #session::before {
   content: "";
   position: absolute;
-  inset: 47% 0 0;
+  inset: 55% 0 0;
   z-index: -1;
   background: var(--portrait) center 36% / cover no-repeat;
   mask-image: linear-gradient(transparent, black 12%);
@@ -114,7 +114,7 @@ button:hover, .theme:hover { background: var(--hover); }
   place-items: center;
   align-content: center;
   gap: clamp(1.25rem, 4svh, 2.5rem);
-  padding: 1.5rem 4vw 44svh;
+  padding: 1.5rem 4vw 38svh;
 }
 
 h1 {
@@ -198,13 +198,23 @@ a { color: inherit; }
 .practice-icon { color: #b46e19; }
 .home .practice-icon { color: #ffca65; }
 
-@media (min-width: 38rem), (min-width: 32rem) and (max-height: 30rem) {
-  .home nav { grid-template-columns: auto auto; }
+@media (min-width: 54rem), (min-width: 46rem) and (max-height: 40rem) {
+  .home nav { grid-template-columns: repeat(3, auto); }
+  .home { padding-bottom: 44svh; }
+  .home::before { top: 47%; }
 }
-@media (max-height: 40rem) {
+@media (max-height: 44rem) {
   .home nav { gap: .5rem; }
   .home nav a { font-size: .9rem; padding: .55rem .85rem; gap: .4rem; }
-  .home { padding-top: .75rem; gap: .85rem; }
+  .home { padding-block: .75rem 35svh; gap: .85rem; }
+}
+@media (max-height: 30rem) and (min-width: 30rem) and (max-width: 46rem) {
+  .home {
+    grid-template-columns: 1fr auto;
+    padding: .25rem 3vw 28svh;
+  }
+  .home h1 { font-size: min(6vw, 10svh); }
+  .home::before { top: 63%; }
 }
 
 .rosary-prayers {

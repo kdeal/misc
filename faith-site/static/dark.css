@@ -18,7 +18,7 @@
   --landscape: url("/moonlight.webp");
 }
 
-.home::after {
+.home::after, .rosary::after {
   content: "";
   position: absolute;
   inset: 0 0 44%;
@@ -41,3 +41,5 @@
 .practice-icon { color: #ffca65; }
 .ornament img { filter: brightness(1.45) saturate(.65); }
 dialog { background: #142641; }
+
+.rosary { --gold: #f1ce92; }

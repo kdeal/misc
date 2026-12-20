@@ -20,6 +20,7 @@
       <option>moonlight.webp</option>
       <option>moonlight-portrait.webp</option>
       <option>stars.webp</option>
+      <option>marble.webp</option>
     </select>
   </label>
   <a download>Download WebP</a>
@@ -27,6 +28,7 @@
   <script src="landscape.js"></script>
   <script src="dawn.js"></script>
   <script src="moonlight.js"></script>
+  <script src="marble.js"></script>
   <script>
     const picker = document.querySelector("select");
     const download = document.querySelector("a");
@@ -35,9 +37,16 @@
     function render() {
       const name = picker.value;
       const portrait = name.endsWith("-portrait.webp");
-      const starsOnly = name === "stars.webp";
-      const draw = starsOnly ? drawStars : name.startsWith("dawn") ? drawDawn : drawMoonlight;
-      const url = draw(portrait).toDataURL("image/webp", starsOnly ? 0.90 : 0.76);
+      let draw = name.startsWith("dawn") ? drawDawn : drawMoonlight;
+      let quality = 0.76;
+      if (name === "stars.webp") {
+        draw = drawStars;
+        quality = 0.90;
+      } else if (name === "marble.webp") {
+        draw = drawMarble;
+        quality = 0.94;
+      }
+      const url = draw(portrait).toDataURL("image/webp", quality);
       preview.src = url;
       if (!url.startsWith("data:image/webp;")) {
         download.textContent = "Open this file in Chrome or Chromium to export WebP.";
