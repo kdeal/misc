@@ -18,6 +18,8 @@ Open [artwork/index.html](artwork/index.html) locally in Chrome or Chromium. Cho
 
 The scripts in `artwork/` draw both orientations of each scene. `dawn.js` draws the sunrise and birds. `moonlight.js` draws the moon and stars, including the separate transparent `stars.webp` overlay. Both use `landscape.js` for the terrain, lake, and trees.
 
+`marble.js` draws the Rosary beads in a single image. The first two rows contain twelve green marble patterns for the Hail Mary beads. The third row contains six honey marble patterns for the Our Father beads.
+
 The Go build uses the saved WebPs. It leaves the entire `artwork/` directory out of `dist/` and the offline cache.
 
 ## Deploy with Buildkite
@@ -43,7 +45,17 @@ Use the circle in the upper right of any page to choose **System**, **Light**, o
 
 Tap **Install app** in a supported browser. On iPhone or iPad, open the site in Safari, tap **Share**, then **Add to Home Screen**.
 
-On the first online visit, the service worker saves the home page, `/rosary/prayers/`, `/rosary/practice/` and all files from `static/`. Each build derives the cache version from the generated pages and assets. After an update downloads, close all open tabs and app windows for the site and reopen it to use the new version.
+On the first online visit, the service worker saves the home page, `/rosary/`, `/rosary/prayers/`, `/rosary/practice/` and all files from `static/`. Each build derives the cache version from the generated pages and assets. After an update downloads, close all open tabs and app windows for the site and reopen it to use the new version.
+
+## Pray the Rosary
+
+Choose **Pray the Rosary** and select a set of mysteries. The page highlights the usual set for your local weekday. Sunday defaults to Glorious year-round. You can choose Joyful during Advent or Sorrowful during Lent.
+
+Tap **Begin Rosary**. The strand slides upward through a fixed gold ring as you advance. At the medal, the other side of the loop curves off to the right. After the final prayer, the four opening beads pass through the ring on the way back to the crucifix.
+
+Swipe up to advance one prayer or down to go back. You can also use **Next** and the back arrow. Each decade starts on a large bead where you announce the mystery and pray the Our Father. **Next decade** jumps to the next large bead. After the fifth decade the shortcut leads to the closing prayers.
+
+Tap **Show prayer** to slide the beads to the right. Swipe the beads with your thumb or scroll through the prayer on the left without moving the beads. Each decade’s Glory Be also includes the optional Fatima Prayer. You can hide or show the mystery independently during a decade. Tap the name of the set at the top to choose a different one or resume your current Rosary while the page stays open.
 
 ## Prayers of the Rosary
 
@@ -51,4 +63,4 @@ Choose **Practice prayers** and read the first phrase aloud. Tap **Hide and reci
 
 For a hint, tap any blank or use **Reveal next word**. Hold that button to reveal one word every 450 milliseconds. Release to pause.
 
-The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The dialogue after the Hail Holy Queen and the final prayer come from [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). Both the reading and practice pages use the same text from `prayers.json` at build time.
+The United States Conference of Catholic Bishops lists the first five prayers in [Prayers of the Rosary](https://www.usccb.org/prayers/prayers-rosary). The prayer sequence, mysteries, optional Fatima Prayer, dialogue after the Hail Holy Queen and final prayer follow [How to Pray the Rosary](https://www.usccb.org/how-to-pray-the-rosary). The virtual Rosary, reading and practice pages share the six prayers in `prayers.json` at build time.

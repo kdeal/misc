@@ -93,6 +93,7 @@ func build(out string) error {
 		Description string
 		ThemeColor  string `json:"theme_color"`
 		Prayers     []prayer
+		Rosary      rosary
 	}
 	if err := json.Unmarshal(manifest, &app); err != nil {
 		return err
@@ -104,9 +105,11 @@ func build(out string) error {
 	if err := json.Unmarshal(prayers, &app.Prayers); err != nil {
 		return err
 	}
+	app.Rosary = newRosary()
 	var buf bytes.Buffer
 	for _, page := range []struct{ template, output string }{
 		{"index.html", "index.html"},
+		{"rosary.html", "rosary/index.html"},
 		{"rosary-prayers.html", "rosary/prayers/index.html"},
 		{"practice.html", "rosary/practice/index.html"},
 	} {

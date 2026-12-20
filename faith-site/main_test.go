@@ -57,6 +57,33 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(home, `href="/rosary/prayers/"`) {
 		t.Error("home page has no link to the Rosary prayers")
 	}
+	rosaryPage := read("rosary/index.html")
+	if !strings.Contains(home, `href="/rosary/"`) {
+		t.Error("home page missing the virtual Rosary")
+	}
+	for _, part := range []string{`src="/rosary.js"`, `href="/rosary.css"`, `id="rosary-steps"`, `id="mystery-sets"`} {
+		if !strings.Contains(rosaryPage, part) {
+			t.Errorf("Rosary missing %s", part)
+		}
+	}
+	if count := strings.Count(rosaryPage, `href="/marble.webp"`); count != 59 {
+		t.Errorf("got %d marble beads, want 59", count)
+	}
+	r := newRosary()
+	for _, step := range r.Steps {
+		if !strings.Contains(rosaryPage, `id="`+step.Prayer+`" data-title=`) {
+			t.Fatalf("missing text for %s", step.Prayer)
+		}
+	}
+	if count := strings.Count(rosaryPage, `class="branch"`); count != 2 {
+		t.Errorf("got %d side branches, want one at each visit to the medal", count)
+	}
+	for _, ref := range strings.Split(rosaryPage, `href="#stone-`)[1:] {
+		id, _, _ := strings.Cut(ref, `"`)
+		if strings.Count(rosaryPage, `id="stone-`+id+`"`) != 1 {
+			t.Errorf("expected one matching stone from the strand for %s", id)
+		}
+	}
 	prayerPage := read("rosary/prayers/index.html")
 	practice := read("rosary/practice/index.html")
 	if !strings.Contains(home, `href="/rosary/practice/"`) || !strings.Contains(prayerPage, `href="/rosary/practice/"`) {
@@ -109,7 +136,7 @@ func TestBuild(t *testing.T) {
 	if !strings.HasPrefix(read("favicon.ico"), "\x00\x00\x01\x00") {
 		t.Fatal("expected an ICO file at /favicon.ico")
 	}
-	for name, page := range map[string]string{"home": home, "Rosary prayers": prayerPage, "practice": practice} {
+	for name, page := range map[string]string{"home": home, "Rosary": rosaryPage, "Rosary prayers": prayerPage, "practice": practice} {
 		for _, icon := range []string{"/favicon-32x32.png", "/chapel.svg"} {
 			if !strings.Contains(page, `rel="icon" href="`+icon+`"`) {
 				t.Errorf("%s missing favicon %s", name, icon)
@@ -125,10 +152,10 @@ func TestBuild(t *testing.T) {
 
 	worker := read("sw.js")
 	for _, url := range []string{
-		"/", "/rosary/prayers/", "/rosary/practice/", "/rosary.svg", "/chapel.svg", "/manifest.webmanifest",
+		"/", "/rosary/", "/rosary.js", "/rosary.css", "/rosary/prayers/", "/rosary/practice/", "/rosary.svg", "/chapel.svg", "/manifest.webmanifest",
 		"/favicon.ico", "/favicon-32x32.png",
 		"/site.css", "/dark.css", "/app.js", "/theme.js", "/practice.js",
-		"/dawn.webp", "/dawn-portrait.webp", "/moonlight.webp", "/moonlight-portrait.webp", "/stars.webp",
+		"/dawn.webp", "/dawn-portrait.webp", "/moonlight.webp", "/moonlight-portrait.webp", "/stars.webp", "/marble.webp",
 	} {
 		if !strings.Contains(worker, fmt.Sprintf("%q", url)) {
 			t.Errorf("offline cache missing %s", url)

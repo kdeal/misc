@@ -1,0 +1,317 @@
+.rosary {
+  overflow: clip;
+  grid-area: 1 / 1 / 3 / 2;
+  text-align: center;
+  --gold: #ac681e;
+  --scene: var(--portrait);
+}
+.rosary::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 29svh;
+  z-index: -1;
+  background: var(--scene) center 34% / cover no-repeat;
+  mask-image: linear-gradient(transparent, #0003 23%, black 60%);
+}
+.rosary button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.rosary button:active:not(:disabled) { filter: brightness(.88); }
+.rosary .primary {
+  background: var(--action);
+  color: var(--on-action);
+  border: 0;
+  width: 100%;
+  font-size: 1.05rem;
+  min-height: 54px;
+}
+.rosary .primary:hover { background: var(--action-hover); }
+.rosary button:disabled { opacity: .4; cursor: default; }
+.rosary noscript { display: block; margin-top: 8rem; }
+
+#picker {
+  margin: 0 auto;
+  width: min(88%, 25rem);
+  padding: calc(var(--top-inset) + 1rem) 0 17svh;
+}
+#picker h1 { margin-top: .55rem; font-size: clamp(2.3rem, 10vw, 3.45rem); }
+#picker fieldset {
+  margin: clamp(1rem, 3.8svh, 2rem) 0 1.4rem;
+  padding: 0;
+  display: grid;
+  gap: .55rem;
+  border: none;
+  min-width: 0;
+}
+#picker legend {
+  margin: 0 auto 1.25rem;
+  padding: 0;
+  font: 1rem/1.4 system-ui, sans-serif;
+  color: var(--muted);
+}
+#picker label {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  padding: clamp(.65rem, 1.5svh, 1rem) 1rem;
+  gap: .9rem;
+  border: 1px solid var(--divider);
+  border-radius: 1.1rem;
+  background: var(--paper);
+  cursor: pointer;
+}
+#picker label:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--paper));
+}
+#picker label:hover { border-color: var(--accent); }
+#picker label svg { color: var(--gold); flex: none; }
+#picker label span {
+  font-size: 1.4rem;
+  letter-spacing: -.025em;
+  margin-right: auto;
+}
+#picker label small {
+  font: .82rem/1.4 system-ui, sans-serif;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+#picker span small { display: block; margin-top: .1rem; }
+#picker .today {
+  color: var(--accent);
+  font-weight: 650;
+  font-size: .8rem;
+}
+#picker input { width: 19px; height: 19px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#resume { margin: .4rem auto 0; background: var(--paper); }
+
+body:has(#praying:not([hidden])) #install { display: none; }
+.rosary:has(#praying:not([hidden]))::before {
+  height: 24svh;
+  background-position: center 27%;
+  mask-image: linear-gradient(transparent, #0003 35%, black 65%);
+}
+#praying:not([hidden]) {
+  box-sizing: border-box;
+  margin: 0 auto;
+  width: min(90%, 38rem);
+  height: 100dvh;
+  min-height: 30rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--top-inset) 0 max(14svh, env(safe-area-inset-bottom));
+}
+#change {
+  font: 1.45rem/1.1 Georgia, serif;
+  letter-spacing: -.035em;
+  border: none;
+  padding: 0 .35rem;
+}
+.bead-label {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: clamp(6.5rem, 16dvh, 9rem);
+  text-wrap: balance;
+}
+.progress-label {
+  font: 600 clamp(.7rem, 3.1vw, .8rem)/1.4 system-ui, sans-serif;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .11em;
+}
+#bead-count { font-variant-numeric: tabular-nums; }
+#bead-count:not(:empty)::before {
+  content: "·";
+  margin: 0 .65rem;
+  color: var(--gold);
+}
+#prayer-title {
+  margin: .25rem 0;
+  font-size: clamp(1.95rem, min(10vw, 5dvh), 3rem);
+  letter-spacing: -.044em;
+  line-height: 1.05;
+}
+#mystery { font: italic clamp(1.1rem, min(5.5vw, 2.8dvh), 1.5rem)/1.2 Georgia, serif; color: var(--accent); }
+
+/* One spot per pitch. The current one stays halfway down the window. */
+.stage {
+  flex: 1;
+  position: relative;
+  container-type: size;
+  width: 100%;
+  margin: .25rem 0 1rem;
+  --pitch: min(21cqh, 20cqw, 6rem);
+  --strand-width: max(3.5rem, var(--pitch));
+  --slide: 360ms cubic-bezier(.22,.76,.28,1);
+}
+/* Let the loop reach the screen edge. Keep the active strand aligned
+   to the stage, independent of how much of the loop is visible. */
+.strand {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100vw;
+  overflow: clip;
+  touch-action: pan-x pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  mask-image: linear-gradient(transparent, black 21% 79%, transparent);
+  transition: transform var(--slide);
+}
+.stage:has(#words:not([hidden])) .strand {
+  transform: translateX(calc(50cqw - var(--strand-width) / 2));
+}
+#branch-mask rect { transition: width var(--slide); }
+.stage:has(#words:not([hidden])) #branch-mask rect { width: 166px; }
+#track, #marker {
+  position: absolute;
+  left: 50cqw;
+  top: 50%;
+  width: var(--pitch);
+  height: var(--pitch);
+  margin: calc(var(--pitch) / -2);
+}
+#track {
+  pointer-events: none;
+  transform: translateY(calc(-100% * var(--position) + var(--drag, 0px)));
+  transition: transform 320ms cubic-bezier(.22,.7,.28,1);
+}
+.strand.dragging { cursor: grabbing; }
+.dragging #track { transition: none; }
+.spot { display: block; width: 100%; overflow: visible; }
+.spot:first-child .above, .spot:last-child .below { display: none; }
+.spot > g { filter: drop-shadow(0 2px 1.6px #241a1245); }
+
+.strand.branched #marker::before, .strand.branched #marker::after { opacity: 0; }
+#marker {
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--paper), 0 0 0 5px var(--gold-line), 0 0 22px #edab4f48;
+  transform: scale(.87);
+}
+#marker::before, #marker::after {
+  position: absolute;
+  content: "";
+  width: min(13vw, 4rem);
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--gold));
+  right: calc(100% + 1rem);
+  top: 50%;
+  transition: opacity 150ms;
+}
+#marker::after { left: calc(100% + 1rem); transform: rotate(180deg); }
+.stage:has(#words:not([hidden])) #marker::before,
+.stage:has(#words:not([hidden])) #marker::after { opacity: 0; }
+#rosary-controls { width: min(100%, 22rem); }
+.options, .stepping { display: flex; gap: .75rem; }
+.options { justify-content: center; margin-bottom: .45rem; }
+.options button {
+  padding: 0 .8rem;
+  background: var(--paper);
+  font-size: .86rem;
+  color: var(--accent);
+  flex: 1;
+}
+.options button:first-child { max-width: 50%; }
+.options [aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  border-color: var(--accent);
+}
+#previous { width: 54px; flex: none; background: var(--paper); padding: 0; }
+#previous svg { transform: rotate(180deg); }
+#skip {
+  border: 0;
+  text-shadow: 0 1px 4px var(--paper);
+  margin: 0 auto;
+  gap: .3rem;
+  padding-block: 0;
+}
+#skip:hover { text-decoration: underline; }
+#rosary-controls:has(#skip[hidden]) { padding-bottom: 44px; }
+#words {
+  position: absolute;
+  inset: 0 calc(var(--strand-width) + 1rem) 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: safe center;
+  text-align: left;
+  font-size: clamp(1.16rem, 4vw, 1.4rem);
+  line-height: 1.5;
+  color: var(--body-text);
+  transition: opacity 180ms 150ms, visibility 0s 150ms;
+}
+#words[hidden] {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 120ms, visibility 0s 120ms;
+}
+#words p { white-space: pre-line; margin: .65em .1rem; }
+#words h3 { margin: 1.3em .1rem 0; font: 600 1rem system-ui, sans-serif; }
+@media (prefers-reduced-motion: reduce) {
+  .strand, #track, #branch-mask rect, #words, #words[hidden], #marker, #marker::before, #marker::after { transition: none; }
+}
+
+@media (min-aspect-ratio: 2/3) {
+  .rosary { --scene: var(--landscape); }
+}
+@media (max-width: 36rem), (max-height: 32rem) {
+  body:has(.rosary) #install { width: 44px; padding: 0; }
+  body:has(.rosary) #install span { display: none; }
+}
+@media (max-width: 22rem) {
+  #picker label { padding-inline: .7rem; gap: .55rem; }
+  #picker label small { font-size: .76rem; }
+  #change { font-size: 1.18rem; }
+  .options button { font-size: .8rem; }
+}
+@media (max-height: 43rem) {
+  #picker { padding-block: var(--top-inset) 12svh; }
+  #picker h1 { font-size: 2.1rem; }
+  #picker legend { margin-bottom: .65rem; }
+  #picker fieldset { margin: .8rem 0; gap: .4rem; }
+  #picker label { padding-block: .43rem; }
+  #praying:not([hidden]) { padding-bottom: max(8svh, env(safe-area-inset-bottom)); }
+  .rosary:has(#praying:not([hidden]))::before { height: 16svh; }
+  .stage { margin-block: .1rem .5rem; --pitch: min(23cqh, 20cqw, 5rem); }
+  #words { font-size: 1.08rem; }
+}
+@media (min-width: 30rem) and (max-height: 32rem) {
+  #picker .ornament { display: none; }
+  #picker { width: min(94%, 40rem); padding-bottom: 7svh; }
+  #picker h1 { margin: 0; line-height: 44px; font-size: 1.8rem; }
+  #picker fieldset { grid-template-columns: repeat(2, 1fr); margin: .5rem 0; }
+  #picker label { padding: .45rem .65rem; gap: .4rem; }
+  #picker label span { font-size: 1.15rem; }
+  #picker label small { font-size: .75rem; }
+  #picker .primary { width: min(100%, 20rem); margin: auto; }
+  #praying:not([hidden]) {
+    display: grid;
+    min-height: 20rem;
+    grid-template-columns: 1fr 49%;
+    grid-template-rows: auto 1fr auto;
+    width: 90%;
+    column-gap: 4%;
+    justify-items: center;
+    padding-bottom: max(.25rem, env(safe-area-inset-bottom));
+  }
+  #change { grid-column: 1 / -1; }
+  .stage { grid-area: 2 / 2 / 4; height: 100%; margin: 0; }
+  .bead-label { min-height: 0; }
+  #prayer-title { font-size: 1.55rem; }
+  #mystery { font-size: 1rem; }
+  .progress-label { font-size: .65rem; }
+  #words { right: calc(var(--strand-width) + .5rem); font-size: 1rem; }
+  .options { gap: .3rem; margin-bottom: .25rem; }
+  .options button { padding: 0 .2rem; font-size: .8rem; }
+  .rosary .primary { min-height: 44px; }
+  #previous { width: 44px; }
+  #words p { margin: .3rem; }
+  .rosary:has(#praying:not([hidden]))::before { display: none; }
+}
