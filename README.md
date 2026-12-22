@@ -22,3 +22,6 @@ Go-based command-line utilities for exploring Mimir and Prometheus TSDB blocks.
 
 ## faith-site
 [Catholic Faith](faith-site/) is a mobile-first static site built with Go templates and installable for offline use.
+
+## kube-utils
+[One-shot Kubernetes jobs](kube-utils/) for Certbot and Pi-hole.
