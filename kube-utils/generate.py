@@ -51,11 +51,13 @@ def get_cert_secret_name(cert: str) -> str:
     return f"{SECRET_PREFIX}{cert}"
 
 
-@lru_cache
 def get_secrets_for_cert(cert: str) -> list[V1Secret]:
     client = k8s_client()
     cert_secret_name = get_cert_secret_name(cert)
-    secret_list = client.list_secret_for_all_namespaces(field_selector=f"metadata.name={cert_secret_name}")
+    secret_list = client.list_secret_for_all_namespaces(
+        field_selector=f"metadata.name={cert_secret_name},type=kubernetes.io/tls",
+        label_selector="app.kubernetes.io/part-of=certbot,app.kubernetes.io/name=certbot",
+    )
     return secret_list.items
 
 
@@ -162,10 +164,17 @@ def main() -> None:
         if not os.getenv(name):
             raise RuntimeError(f"Missing required environment variable: {name}")
     certs_config = list_certificates()
+    failures = []
     with dnsimple_config() as config_file:
         for cert, namespaces in certs_config.items():
             print(f"Updating {cert} in {','.join(namespaces)}")
-            update_k8s_cert(cert, namespaces, config_file)
+            try:
+                update_k8s_cert(cert, namespaces, config_file)
+            except Exception as exc:
+                print(f"Failed to update {cert}: {exc}")
+                failures.append(cert)
+    if failures:
+        raise RuntimeError(f"Failed to update certificates: {', '.join(failures)}")
 
 
 if __name__ == "__main__":

@@ -18,14 +18,18 @@ spec:
     schema:
       openAPIV3Schema:
         type: object
+        required: [spec]
         properties:
           spec:
             type: object
+            required: [host, target, type]
             properties:
               host:
                 type: string
+                minLength: 1
               target:
                 type: string
+                minLength: 1
               type:
                 type: string
                 enum:

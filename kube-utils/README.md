@@ -29,14 +29,17 @@ at `/etc/letsencrypt` to reuse certificates and account data.
 For a resource named `web`, Certbot requests `web.example.org`. The job
 creates or patches the TLS Secret `cert-web` in each namespace requesting it.
 Override `SECRET_PREFIX` to change the default `cert-`. Choose a dedicated
-prefix because the job **deletes matching Secrets in other namespaces**
+prefix because the job **deletes matching Certbot-labeled TLS Secrets in other namespaces**
 for each certificate it processes. Grant list, create, patch and delete on Secrets.
 
 ## Pi-hole
 
 `ghcr.io/kdeal/kube-utils-pihole` runs pihole_generate.py. Set `PIHOLE_BASE_URL`
-to the server URL without `/api` and `PIHOLE_API_KEY` to the API key.
+to the server URL without `/api` and `PIHOLE_API_KEY` to the Pi-hole v6 password or app password.
+The job signs in for each run and closes its session afterward. Omit the
+credential only for a passwordless server. Use HTTPS for credentials in transit.
 Resources need `spec.host`, `spec.target` and `spec.type` (A or CNAME).
+An incomplete entry aborts the run before any DNS changes.
 Start with Job args `["--dry-run"]`. The job replaces the contents of both
 local DNS lists by adding missing records and **removing all unlisted records**,
 including manual entries. An empty resource list clears both lists.
