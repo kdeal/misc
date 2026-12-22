@@ -33,9 +33,10 @@ func main() {
 }
 
 type command struct {
-	authClient  *http.Client
-	modelClient *http.Client
-	serve       func(context.Context, ...*http.Server) error
+	authClient   *http.Client
+	modelClient  *http.Client
+	serve        func(context.Context, ...*http.Server) error
+	closeManager func(*chatgpt.Manager) error
 }
 
 func newCommand() command {
@@ -44,8 +45,9 @@ func newCommand() command {
 	return command{
 		authClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: noRedirect},
 		// No whole-request deadline: Responses can be long-lived SSE streams.
-		modelClient: &http.Client{CheckRedirect: noRedirect},
-		serve:       httpserver.Run,
+		modelClient:  &http.Client{CheckRedirect: noRedirect},
+		serve:        httpserver.Run,
+		closeManager: (*chatgpt.Manager).Close,
 	}
 }
 
@@ -133,7 +135,7 @@ func (c command) run(ctx context.Context, args []string) (runErr error) {
 	}
 	manager := &chatgpt.Manager{Path: *path, Store: store, Client: c.authClient}
 	// Drain refreshes and retry dirty persistence before releasing the lock.
-	defer func() { runErr = errors.Join(runErr, manager.Close()) }()
+	defer func() { runErr = errors.Join(runErr, c.closeManager(manager)) }()
 	server := httpserver.New(*addr, chatgpt.NewHandler(manager, c.modelClient))
 	server.ReadHeaderTimeout = 10 * time.Second
 	slog.Info("subscription proxy listening", "address", *addr)

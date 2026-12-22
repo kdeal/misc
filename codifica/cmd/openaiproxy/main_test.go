@@ -12,7 +12,7 @@ import (
 func TestMain(m *testing.M) {
 	// Isolate TempDir's mkdir(0777) from host umasks and inherited default ACLs.
 	previous := syscall.Umask(0077)
-	dir, err := os.MkdirTemp("", "codifica-command-tests-")
+	dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "codifica-command-tests-")
 	if err == nil {
 		err = syscall.Removexattr(dir, "system.posix_acl_default")
 	}

@@ -52,11 +52,21 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 		return nil, context.Canceled
 	})
 	address := make(chan string, 1)
-	forced := make(chan struct{})
+	requestDone := make(chan struct{})
+	draining := make(chan struct{})
+	c.closeManager = func(manager *chatgpt.Manager) error {
+		close(draining)
+		return manager.Close()
+	}
 	// Exercise real net/http graceful shutdown followed by force-close, with a
 	// short test deadline instead of httpserver.Run's ten-second grace period.
 	c.serve = func(ctx context.Context, servers ...*http.Server) error {
 		server := servers[0]
+		handler := server.Handler
+		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			context.AfterFunc(r.Context(), func() { close(requestDone) })
+			handler.ServeHTTP(w, r)
+		})
 		listener, err := net.Listen("tcp", server.Addr)
 		if err != nil {
 			return err
@@ -71,7 +81,6 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 		if err != nil {
 			_ = server.Close()
 		}
-		close(forced)
 		<-serving
 		return err
 	}
@@ -89,7 +98,7 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 	}
 	clientDone := make(chan error, 1)
 	go func() {
-		client := &http.Client{Timeout: 3 * time.Second}
+		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Post("http://"+addr+"/v1/responses", "application/json", strings.NewReader(`{"model":"test","input":"Hello"}`))
 		if err == nil {
 			resp.Body.Close()
@@ -103,10 +112,27 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 	}
 	cancel()
 	select {
-	case <-forced:
+	case <-draining:
+	case err := <-commandDone:
+		t.Fatalf("command stopped before draining refresh: %v", err)
 	case <-time.After(3 * time.Second):
-		t.Fatal("server was not force-closed")
+		t.Fatal("manager shutdown did not start")
 	}
+	select {
+	case <-requestDone:
+	case <-time.After(time.Second):
+		t.Fatal("force-close did not cancel the inbound request")
+	}
+	select {
+	case err := <-clientDone:
+		var netErr net.Error
+		if err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
+			t.Fatalf("expected a connection failure on force-close, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("client remained connected after force-close")
+	}
+	// The serve function has returned, but the refresh cannot persist yet.
 	if lock, err := chatgpt.Lock(path); err == nil {
 		lock.Close()
 		t.Fatal("shutdown released lock before refresh completed")
@@ -119,8 +145,9 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 	close(release)
 	select {
 	case err := <-commandDone:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("shutdown error lost: %v", err)
+		joined, ok := err.(interface{ Unwrap() []error })
+		if !ok || len(joined.Unwrap()) != 1 || joined.Unwrap()[0] != context.DeadlineExceeded {
+			t.Fatalf("expected only the shutdown deadline, got: %v", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("command did not drain refresh")
@@ -133,13 +160,5 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 	saved, err := chatgpt.Load(next.Path)
 	if err != nil || saved.Providers[chatgpt.OpenAI].Refresh != "rotated" {
 		t.Fatalf("next lock holder did not read rotation: %v", err)
-	}
-	select {
-	case err := <-clientDone:
-		if err == nil {
-			t.Fatal("force-closed client unexpectedly succeeded")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("client did not finish")
 	}
 }

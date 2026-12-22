@@ -13,7 +13,7 @@ func TestMain(m *testing.M) {
 	// TempDir's mkdir(0777) inherits both the umask and any default ACL. Isolate
 	// test storage from host ACLs without changing the host temporary directory.
 	previous := syscall.Umask(0077)
-	dir, err := os.MkdirTemp("", "codifica-storage-tests-")
+	dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "codifica-storage-tests-")
 	if err == nil {
 		err = syscall.Removexattr(dir, "system.posix_acl_default")
 	}
