@@ -27,9 +27,11 @@ spec:
               host:
                 type: string
                 minLength: 1
+                pattern: '\S'
               target:
                 type: string
                 minLength: 1
+                pattern: '\S'
               type:
                 type: string
                 enum:

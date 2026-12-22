@@ -5,8 +5,9 @@
 import argparse
 import os
 from contextlib import contextmanager
+from ipaddress import ip_address
 from typing import Iterable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -42,6 +43,8 @@ def normalize_base_url(base_url: str) -> str:
 
 @contextmanager
 def pihole_session(base_url: str, password: str):
+    if password and urlsplit(base_url).scheme != "https":
+        raise ValueError("PIHOLE_BASE_URL must use HTTPS when a password is configured")
     url = f"{base_url}/api/auth"
     response = requests.post(url, json={"password": password}, timeout=30, allow_redirects=False)
     response.raise_for_status()
@@ -131,6 +134,11 @@ def extract_dns_entries(items: list[dict]) -> tuple[list[str], list[str]]:
             raise ValueError(f"Invalid DnsEntry {name}, aborting sync")
         match record_type:
             case "A":
+                try:
+                    ip_address(target)
+                except ValueError as exc:
+                    name = item.get("metadata", {}).get("name", "<unknown>")
+                    raise ValueError(f"Invalid IP address in DnsEntry {name}, aborting sync") from exc
                 hosts.append(f"{target} {host}")
             case "CNAME":
                 cnames.append(f"{host},{target}")

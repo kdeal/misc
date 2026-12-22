@@ -59,6 +59,26 @@ class PiHoleTests(unittest.TestCase):
         dns.sync_entries(*args)
         request.assert_called_once()
 
+    @patch.object(dns.requests, "post")
+    def test_reject_password_over_http_before_login(self, post):
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            with dns.pihole_session("http://dns", "pw"):
+                self.fail("unexpected login")
+        post.assert_not_called()
+
+    @patch.object(dns, "load_kube_client")
+    @patch.object(dns.requests, "post")
+    @patch.dict(os.environ, PIHOLE_BASE_URL="https://dns", CRD_GROUP="test")
+    @patch("sys.argv", ["pihole_generate.py"])
+    def test_invalid_address_aborts_before_login(self, post, client):
+        client.return_value.list_cluster_custom_object.return_value = {"items": [
+            {"spec": {"type": "A", "host": "valid", "target": "192.0.2.1"}},
+            {"spec": {"type": "A", "host": "broken", "target": "bad-ip"}},
+        ]}
+        with self.assertRaisesRegex(ValueError, "Invalid IP address"):
+            dns.main()
+        post.assert_not_called()
+
     def test_incomplete_entry_aborts_entire_batch(self):
         valid = {"spec": {"host": "web", "target": "192.0.2.1", "type": "A"}}
         for invalid in [{}, {"spec": {"host": "web", "type": "A"}}, {"spec": {**valid["spec"], "host": ""}}]:

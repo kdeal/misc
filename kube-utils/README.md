@@ -37,7 +37,7 @@ for each certificate it processes. Grant list, create, patch and delete on Secre
 `ghcr.io/kdeal/kube-utils-pihole` runs pihole_generate.py. Set `PIHOLE_BASE_URL`
 to the server URL without `/api` and `PIHOLE_API_KEY` to the Pi-hole v6 password or app password.
 The job signs in for each run and closes its session afterward. Omit the
-credential only for a passwordless server. Use HTTPS for credentials in transit.
+credential only for a passwordless server. The job requires HTTPS whenever a password is set, including dry runs.
 
 With an app password, leave [`webserver.api.app_sudo`](https://docs.pi-hole.net/ftldns/configfile/#app_sudo)
 at its default `false` for dry runs. Before enabling writes, set it to `true`
@@ -45,10 +45,27 @@ on Pi-hole to allow app passwords to modify configuration. Otherwise writes
 return HTTP 403 even after a successful login.
 
 Resources need `spec.host`, `spec.target` and `spec.type` (A or CNAME).
-An incomplete entry aborts the run before any DNS changes.
+An incomplete entry or invalid IP address for an A record aborts the run before any DNS changes.
 Start with Job args `["--dry-run"]`. The job replaces the contents of both
 local DNS lists by adding missing records and **removing all unlisted records**,
 including manual entries. An empty resource list clears both lists.
+
+## Operational limits
+
+Restrict writes to both CRDs to trusted operators. A Certificate request in
+any namespace can obtain the private key for that name, shared across all
+requesting namespaces. Rotate exposed keys after an unauthorized request.
+DnsEntry writers in any namespace can change the entire shared DNS view.
+
+Run a single writer for each job and prevent overlapping runs, including manual
+runs. Each job acts on a snapshot. A stale run can overwrite newer DNS changes
+or delete a Secret after its namespace requests the certificate again. Certbot
+only checks for stale Secrets after successful issuance for a still-requested
+name. Audit and remove orphaned Secrets when the last request disappears.
+
+Back up both DNS lists before enabling writes. Host updates and CNAME replacement
+are separate operations. If a run fails, inspect both lists for partial changes
+and review a fresh dry run before retrying.
 
 ## Build and publish
 
