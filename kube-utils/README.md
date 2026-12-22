@@ -38,6 +38,12 @@ for each certificate it processes. Grant list, create, patch and delete on Secre
 to the server URL without `/api` and `PIHOLE_API_KEY` to the Pi-hole v6 password or app password.
 The job signs in for each run and closes its session afterward. Omit the
 credential only for a passwordless server. Use HTTPS for credentials in transit.
+
+With an app password, leave [`webserver.api.app_sudo`](https://docs.pi-hole.net/ftldns/configfile/#app_sudo)
+at its default `false` for dry runs. Before enabling writes, set it to `true`
+on Pi-hole to allow app passwords to modify configuration. Otherwise writes
+return HTTP 403 even after a successful login.
+
 Resources need `spec.host`, `spec.target` and `spec.type` (A or CNAME).
 An incomplete entry aborts the run before any DNS changes.
 Start with Job args `["--dry-run"]`. The job replaces the contents of both

@@ -56,11 +56,13 @@ def pihole_session(base_url: str, password: str):
             api_request("DELETE", url, sid)
 
 
-def api_request(method: str, url: str, sid: str | None) -> dict:
+def api_request(method: str, url: str, sid: str | None, *, payload: dict | None = None) -> dict:
     headers = {"accept": "application/json"}
     if sid:
         headers["X-FTL-SID"] = sid
-    response = requests.request(method, url, headers=headers, timeout=30, allow_redirects=False)
+    response = requests.request(
+        method, url, headers=headers, json=payload, timeout=30, allow_redirects=False
+    )
     if response.is_redirect:
         raise RuntimeError("Use the final Pi-hole URL without redirects")
     response.raise_for_status()
@@ -96,15 +98,24 @@ def sync_entries(
     add_action = "Would add" if dry_run else "Adding"
     remove_action = "Would remove" if dry_run else "Removing"
 
+    # Pi-hole rejects duplicate aliases. Replace CNAMEs in one configuration
+    # update so a changed target never coexists with its previous value.
+    replace_cnames = element == DNS_CNAME_ELEMENT
     for value in sorted(desired_set - existing):
         print(f"{add_action} {element}: {value}")
-        if not dry_run:
+        if not dry_run and not replace_cnames:
             update_entry(base_url, sid, element, value, "PUT")
 
     for value in sorted(existing - desired_set):
         print(f"{remove_action} {element}: {value}")
-        if not dry_run:
+        if not dry_run and not replace_cnames:
             update_entry(base_url, sid, element, value, "DELETE")
+
+    if replace_cnames and not dry_run and desired_set != existing:
+        api_request(
+            "PATCH", f"{base_url}/api/config", sid,
+            payload={"config": {"dns": {"cnameRecords": sorted(desired_set)}}},
+        )
 
 
 def extract_dns_entries(items: list[dict]) -> tuple[list[str], list[str]]:

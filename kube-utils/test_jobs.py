@@ -43,6 +43,22 @@ class PiHoleTests(unittest.TestCase):
         request.assert_called_once()
         self.assertNotIn("X-FTL-SID", request.call_args.kwargs["headers"])
 
+    @patch.object(dns, "api_request")
+    @patch.object(dns, "fetch_config", return_value=["web,old.example.org", "keep,example.org"])
+    def test_cname_replacement_uses_one_patch(self, fetch, request):
+        desired = ["web,new.example.org", "keep,example.org"]
+        args = ("https://dns", "sid", dns.DNS_CNAME_ELEMENT, desired)
+        dns.sync_entries(*args, dry_run=True)
+        request.assert_not_called()
+        dns.sync_entries(*args)
+        request.assert_called_once_with(
+            "PATCH", "https://dns/api/config", "sid",
+            payload={"config": {"dns": {"cnameRecords": sorted(desired)}}},
+        )
+        fetch.return_value = desired
+        dns.sync_entries(*args)
+        request.assert_called_once()
+
     def test_incomplete_entry_aborts_entire_batch(self):
         valid = {"spec": {"host": "web", "target": "192.0.2.1", "type": "A"}}
         for invalid in [{}, {"spec": {"host": "web", "type": "A"}}, {"spec": {**valid["spec"], "host": ""}}]:
