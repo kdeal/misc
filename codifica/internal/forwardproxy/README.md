@@ -14,12 +14,19 @@ Keep both listeners private. HTTP upgrades are unsupported. Use CONNECT for tunn
 ## Authentication
 
 Pass `-auth-file` to require Basic authentication on the forward proxy. Store one
-plaintext `username:password` line in a private file outside the repository (mode
-`0600`). The first colon separates the username from the password. Both fields
-must contain a non-whitespace character. Spaces are significant and control
-characters are invalid. The proxy reads
-the file once at startup and refuses to start if it is unreadable or invalid.
-Restart the proxy after rotating credentials.
+plaintext `username:password` pair per line in a private file outside the repository
+(mode `0600`). For example, a file for two users could contain
+
+```text
+alice:replace-with-alices-password
+bob:replace-with-bobs-password
+```
+
+Usernames are case-sensitive and must be unique. The first colon separates the
+username from the password. Both fields must contain a non-whitespace character.
+Spaces are significant and control characters are invalid. An unreadable or
+empty file, a blank or invalid line, or a duplicate username prevents startup.
+Restart the proxy after editing the file to apply changes.
 
 ```sh
 go run ./cmd/forwardproxy -auth-file "$HOME/.config/codifica/proxy-credentials"

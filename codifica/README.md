@@ -33,7 +33,7 @@ are allowed. Keep both listeners private. Shutdown
 closes active tunnels as well as ordinary HTTP connections.
 
 To require Basic authentication for HTTP and CONNECT, put one `username:password`
-line in a private file and start the proxy with `-auth-file /path/to/credentials`.
+pair per line in a private file and start the proxy with `-auth-file /path/to/credentials`.
 Without this flag the proxy accepts unauthenticated requests. The admin health
 check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 

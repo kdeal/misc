@@ -42,24 +42,29 @@ func TestProxyAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	handler, err := p.HandlerWithBasicAuthFile(authFile(t, "alice:secret\n"))
+	handler, err := p.HandlerWithBasicAuthFile(authFile(t, "alice:secret\r\nbob:pass:word"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := base64.StdEncoding.EncodeToString([]byte("alice:secret"))
-	valid := "Basic " + token
+	token := func(pair string) string {
+		return base64.StdEncoding.EncodeToString([]byte(pair))
+	}
+	valid := "Basic " + token("alice:secret")
 	for _, tc := range []struct {
 		name    string
 		headers []string
 		want    int
 	}{
 		{"missing", nil, 407},
-		{"wrong scheme", []string{"Bearer " + token}, 407},
+		{"wrong scheme", []string{"Bearer " + token("alice:secret")}, 407},
 		{"bad encoding", []string{"Basic !!!"}, 407},
-		{"wrong username", []string{"Basic " + base64.StdEncoding.EncodeToString([]byte("bob:secret"))}, 407},
-		{"wrong password", []string{"Basic " + base64.StdEncoding.EncodeToString([]byte("alice:wrong"))}, 407},
+		{"unknown username", []string{"Basic " + token("eve:secret")}, 407},
+		{"wrong password", []string{"Basic " + token("alice:wrong")}, 407},
+		{"another user's password", []string{"Basic " + token("bob:secret")}, 407},
+		{"username case mismatch", []string{"Basic " + token("Alice:secret")}, 407},
 		{"duplicate", []string{valid, valid}, 407},
-		{"authenticated but blocked by allow list", []string{"bAsIc " + token}, 403},
+		{"first user blocked by allow list", []string{valid}, 403},
+		{"second user blocked by allow list", []string{"bAsIc " + token("bob:pass:word")}, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, method := range []string{http.MethodGet, http.MethodConnect} {
@@ -98,7 +103,8 @@ func TestInvalidAuthFile(t *testing.T) {
 	p := New()
 	defer p.Close()
 	for _, contents := range []string{
-		"", "secret", ":secret", "alice:", "alice:  ", "alice:secret\nbob:other",
+		"", "secret", ":secret", "alice:", "alice:  ", "alice:secret\nbob:",
+		"alice:secret\nalice:other", "alice:secret\nalice:secret\n",
 		"alice:secret\n\r\n", "alice:secret\x00", "alice:secret\t",
 	} {
 		handler, err := p.HandlerWithBasicAuthFile(authFile(t, contents))

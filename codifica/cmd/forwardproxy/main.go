@@ -17,7 +17,7 @@ func main() {
 	evaluate := flag.Bool("evaluate", false, "log allow-list misses without blocking them (requires -allow-list)")
 	// Distinguish an omitted flag from an explicitly empty path.
 	var authFile *string
-	flag.Func("auth-file", "require proxy Basic auth using a file containing username:password", func(path string) error {
+	flag.Func("auth-file", "require proxy Basic auth using a file with one username:password pair per line", func(path string) error {
 		authFile = &path
 		return nil
 	})
