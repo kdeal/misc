@@ -1,6 +1,7 @@
 import os
 import subprocess
 import unittest
+from io import StringIO
 from unittest.mock import Mock, patch
 
 import generate
@@ -8,6 +9,25 @@ import pihole_generate as dns
 
 
 class PiHoleTests(unittest.TestCase):
+    @patch("sys.argv", ["pihole_generate.py", "--dry-run"])
+    @patch.dict(os.environ, PIHOLE_BASE_URL="https://dns", CRD_GROUP="test")
+    @patch.object(dns, "pihole_session")
+    @patch.object(dns, "load_kube_client")
+    @patch.object(dns, "fetch_config")
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_no_drift_logs_both_lists_and_completion(self, output, fetch, client, session):
+        client.return_value.list_cluster_custom_object.return_value = {"items": [
+            {"spec": {"type": "A", "host": "web", "target": "192.0.2.1"}},
+        ]}
+        fetch.side_effect = [["192.0.2.1 web"], []]
+        dns.main()
+        self.assertEqual(output.getvalue().splitlines(), [
+            "Starting Pi-hole sync (dry run)",
+            "dns/hosts: 1 in Pi-hole, 1 desired, no changes needed",
+            "dns/cnameRecords: 0 in Pi-hole, 0 desired, no changes needed",
+            "Pi-hole sync complete (dry run)",
+        ])
+
     @patch.object(dns.requests, "request")
     @patch.object(dns.requests, "post")
     def test_dry_run_logs_in_and_out_without_changing_records(self, post, request):
