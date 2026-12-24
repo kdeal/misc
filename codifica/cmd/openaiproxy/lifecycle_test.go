@@ -157,7 +157,7 @@ func TestShutdownRetainsLockUntilRefreshIsDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer next.Close()
-	saved, err := chatgpt.Load(next.Path)
+	saved, err := next.Load()
 	if err != nil || saved.Providers[chatgpt.OpenAI].Refresh != "rotated" {
 		t.Fatalf("next lock holder did not read rotation: %v", err)
 	}

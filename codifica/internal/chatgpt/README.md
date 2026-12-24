@@ -43,7 +43,8 @@ not preserved when the file is rewritten.
 File replacement uses mode `0600`, syncs the new file, atomically renames it, then
 syncs the enclosing directory before reporting success; new directories use mode
 `0700`. A failed save stops token use and leaves the manager's pending save
-available for retry. There is no recursive durability syncing of newly created
+available for retry. Before loading existing credentials, the next process syncs
+the directory to confirm any replacement left by a previous writer. There is no recursive durability syncing of newly created
 parent directories.
 
 Existing credential and lock files must be regular files owned by the running
@@ -53,9 +54,10 @@ user and must not be group/other writable. Final credential and lock symlinks ar
 not followed. For an imported store, fix ownership if needed and use
 `chmod 600 /path/auth.json` and `chmod go-w /path`.
 
-Use a trusted, private config path. Path components use normal OS/Go handling;
-there is no custom ancestor trust walk, alias resolution, or special handling for
-unusual permissions. Keep ancestor directories trusted, and do not use hard-linked
+Use a trusted, private config path without `..` components. The command rejects
+parent traversal because cleaning a path across a symlink can select another
+store. It keeps the locked directory open for loading and saving, even if a
+directory symlink is redirected. Keep ancestor directories trusted, and do not use hard-linked
 credential aliases or choose another credential store's `.lock` sidecar as a
 credential filename.
 

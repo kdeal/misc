@@ -40,6 +40,7 @@ type Credential struct {
 // Store is Codifica's credential file, not a shared provider registry.
 // Keep the providers.openai layout compatible with existing installations.
 type Store struct {
+	lock      *FileLock
 	DeviceID  string                `json:"device_id"`
 	Providers map[string]Credential `json:"providers"`
 }
@@ -53,7 +54,24 @@ func Load(path string) (*Store, error) {
 		return nil, err
 	}
 	defer root.Close()
-	f, err := openPrivateFile(root, filepath.Base(path), os.O_RDONLY)
+	return loadAt(root, filepath.Base(path), (*os.File).Sync)
+}
+
+// Load binds the store and all later saves to the directory holding the lock.
+func (l *FileLock) Load() (*Store, error) {
+	if err := validateDirectory(l.root); err != nil {
+		return nil, err
+	}
+	s, err := loadAt(l.root, filepath.Base(l.Path), (*os.File).Sync)
+	if err != nil {
+		return nil, err
+	}
+	s.lock = l
+	return s, nil
+}
+
+func loadAt(root *os.Root, name string, syncDir func(*os.File) error) (*Store, error) {
+	f, err := openPrivateFile(root, name, os.O_RDONLY)
 	if errors.Is(err, os.ErrNotExist) {
 		return &Store{Providers: make(map[string]Credential)}, nil
 	}
@@ -61,6 +79,15 @@ func Load(path string) (*Store, error) {
 		return nil, err
 	}
 	defer f.Close()
+	// A previous writer may have exited after rename but before directory sync.
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	if err := syncDir(dir); err != nil {
+		return nil, fmt.Errorf("sync credential directory before load: %w", err)
+	}
 	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, err

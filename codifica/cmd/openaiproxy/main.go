@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -86,7 +85,8 @@ func (c command) run(ctx context.Context, args []string) (runErr error) {
 		if err != nil {
 			return err
 		}
-		*path = filepath.Join(configDir, "codifica", "auth.json")
+		// Preserve parent components for Lock to validate before cleaning.
+		*path = configDir + "/codifica/auth.json"
 	}
 	lock, err := chatgpt.Lock(*path)
 	if err != nil {
@@ -94,7 +94,7 @@ func (c command) run(ctx context.Context, args []string) (runErr error) {
 	}
 	defer lock.Close()
 	*path = lock.Path
-	store, err := chatgpt.Load(*path)
+	store, err := lock.Load()
 	if err != nil {
 		return err
 	}

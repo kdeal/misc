@@ -21,17 +21,23 @@ func secureDirectory(path string, create bool) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := root.Stat(".")
-	if err != nil {
+	if err := validateDirectory(root); err != nil {
 		root.Close()
 		return nil, err
 	}
+	return root, nil
+}
+
+func validateDirectory(root *os.Root) error {
+	info, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid != uint32(os.Geteuid()) || info.Mode().Perm()&0022 != 0 {
-		root.Close()
-		return nil, errors.New("unsafe credential directory: must be owned by the current user and not group/other writable; fix ownership and chmod go-w")
+		return errors.New("unsafe credential directory: must be owned by the current user and not group/other writable; fix ownership and chmod go-w")
 	}
-	return root, nil
+	return nil
 }
 
 // Open the actual regular file without following a final symlink, then check its
@@ -63,12 +69,24 @@ func openPrivateFile(root *os.Root, name string, flags int) (*os.File, error) {
 // Sync both contents and the rename's directory entry. The injected final sync
 // allows a regression test of a post-rename durability failure.
 func (s *Store) save(path string, syncDir func(*os.File) error) error {
+	if s.lock != nil {
+		if path != s.lock.Path {
+			return errors.New("credential path differs from locked path")
+		}
+		if err := validateDirectory(s.lock.root); err != nil {
+			return err
+		}
+		return s.saveAt(s.lock.root, filepath.Base(path), syncDir)
+	}
 	root, err := secureDirectory(filepath.Dir(path), true)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	name := filepath.Base(path)
+	return s.saveAt(root, filepath.Base(path), syncDir)
+}
+
+func (s *Store) saveAt(root *os.Root, name string, syncDir func(*os.File) error) error {
 	existing, err := openPrivateFile(root, name, os.O_RDONLY)
 	if err == nil {
 		existing.Close()

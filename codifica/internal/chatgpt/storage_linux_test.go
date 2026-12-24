@@ -5,28 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
 	"testing"
+
+	"github.com/kdeal/misc/codifica/internal/testutil"
 )
 
-func TestMain(m *testing.M) {
-	// TempDir's mkdir(0777) inherits both the umask and any default ACL. Isolate
-	// test storage from host ACLs without changing the host temporary directory.
-	previous := syscall.Umask(0077)
-	dir, err := os.MkdirTemp(os.Getenv("GOTMPDIR"), "codifica-storage-tests-")
-	if err == nil {
-		err = syscall.Removexattr(dir, "system.posix_acl_default")
-	}
-	if err != nil && !errors.Is(err, syscall.ENODATA) && !errors.Is(err, syscall.ENOTSUP) {
-		println(err.Error())
-		os.Exit(1)
-	}
-	_ = os.Setenv("GOTMPDIR", dir)
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	syscall.Umask(previous)
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { os.Exit(testutil.RunPrivate(m)) }
 
 func TestRejectInsecureCredentialFiles(t *testing.T) {
 	for _, tc := range []struct {
@@ -107,6 +92,15 @@ func TestDirectorySyncFailureIsReportedAfterRename(t *testing.T) {
 	})
 	if !called || !errors.Is(err, failed) {
 		t.Fatalf("directory durability failure not propagated: %v", err)
+	}
+	// A successor must not adopt the visible rotation if sync still fails.
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if saved, err := loadAt(root, filepath.Base(path), func(*os.File) error { return failed }); !errors.Is(err, failed) || saved != nil {
+		t.Fatalf("load did not fail closed on directory sync error: %v", err)
 	}
 	// A retry is safe even though the first rename already occurred.
 	if err := store.Save(path); err != nil {
