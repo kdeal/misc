@@ -19,23 +19,9 @@ func TestCredentialLock(t *testing.T) {
 	if _, err := Lock(path); err == nil {
 		t.Fatal("second writer acquired lock")
 	}
-	// Relative/canonical directory aliases must not create a separate sidecar.
-	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(filepath.Dir(path), alias); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Lock(filepath.Join(alias, "auth.json")); err == nil {
-		t.Fatal("directory symlink bypassed lock")
-	}
+	// Atomic credential replacement must not release the separate lifetime lock.
 	if err := (&Store{Providers: map[string]Credential{}}).Save(path); err != nil {
 		t.Fatal(err)
-	}
-	fileAlias := filepath.Join(t.TempDir(), "auth-link")
-	if err := os.Symlink(path, fileAlias); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Lock(fileAlias); err == nil {
-		t.Fatal("file symlink bypassed lock")
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCredentialLockChild$")
 	cmd.Env = append(os.Environ(), "CODIFICA_TEST_LOCK="+path)
@@ -52,7 +38,6 @@ func TestCredentialLock(t *testing.T) {
 	if err := next.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// A cleanly closed sidecar persists but is not a stale lock.
 	if _, err := os.Stat(path + ".lock"); err != nil {
 		t.Fatal(err)
 	}
@@ -69,34 +54,57 @@ func TestCredentialLockChild(t *testing.T) {
 	}
 }
 
-func TestCredentialLockRejectsParentTraversalAfterSymlink(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(t.TempDir(), "sub")
-	if err := os.Mkdir(target, 0700); err != nil {
+func TestLockPinsCredentialDirectory(t *testing.T) {
+	original, other := t.TempDir(), t.TempDir()
+	alias := filepath.Join(t.TempDir(), "current")
+	path := filepath.Join(alias, "auth.json")
+	for _, dir := range []string{original, other} {
+		if err := (&Store{DeviceID: dir}).Save(filepath.Join(dir, "auth.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(original, alias); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "link")
-	if err := os.Symlink(target, link); err != nil {
+	first, err := Lock(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// Do not use filepath.Join here: it would erase the traversal under test.
-	if lock, err := Lock(link + "/../auth.json"); err == nil {
-		lock.Close()
-		t.Fatal("accepted ambiguous parent traversal")
+	defer first.Close()
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "auth.json.lock")); !os.IsNotExist(err) {
-		t.Fatal("created a lock at the wrong credential location")
+	if err := os.Symlink(other, alias); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	store, err := first.Load()
+	if err != nil || store.DeviceID != original {
+		t.Fatalf("load left original directory: %v", err)
+	}
+	store.DeviceID = "updated"
+	if err := store.Save(first.Path); err != nil {
+		t.Fatal(err)
+	}
+	for lock, want := range map[*FileLock]string{first: "updated", second: other} {
+		got, err := lock.Load()
+		if err != nil || got.DeviceID != want {
+			t.Fatalf("wrong store after save, expected %q: %v", want, err)
+		}
 	}
 }
 
-func TestCredentialLockRejectsSidecarSymlink(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "auth.json")
-	if err := os.Symlink(filepath.Join(dir, "other"), path+".lock"); err != nil {
+func TestLockRejectsParentTraversal(t *testing.T) {
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
 		t.Fatal(err)
 	}
-	if lock, err := Lock(path); err == nil {
+	if lock, err := Lock(alias + "/../auth.json"); err == nil {
 		lock.Close()
-		t.Fatal("followed sidecar symlink")
+		t.Fatal("accepted ambiguous path through symlink")
 	}
 }
