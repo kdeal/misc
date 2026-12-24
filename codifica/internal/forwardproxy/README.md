@@ -9,6 +9,39 @@ Only hostname destinations are allowed; literal IPv4 and IPv6 addresses are
 rejected with 403. CONNECT requires an explicit port. Hostnames resolving to
 loopback, private, or other IPs are intentionally allowed. This is not an SSRF
 protection boundary. Outbound connections ignore environment proxy settings.
+Keep both listeners private. HTTP upgrades are unsupported. Use CONNECT for tunnels.
+
+## Authentication
+
+Pass `-auth-file` to require Basic authentication on the forward proxy. Store one
+plaintext `username:password` line in a private file outside the repository (mode
+`0600`). The first colon separates the username from the password. Both fields
+must contain a non-whitespace character. Spaces are significant and control
+characters are invalid. The proxy reads
+the file once at startup and refuses to start if it is unreadable or invalid.
+Restart the proxy after rotating credentials.
+
+```sh
+go run ./cmd/forwardproxy -auth-file "$HOME/.config/codifica/proxy-credentials"
+```
+
+For a user named `alice`, run these commands in another terminal. curl prompts
+for the proxy password.
+
+```sh
+curl --proxy http://127.0.0.1:8081 --proxy-user alice http://example.com
+curl --proxy http://127.0.0.1:8081 --proxy-user alice https://example.com
+```
+
+HTTP and CONNECT requests with missing or invalid `Proxy-Authorization` receive
+`407 Proxy Authentication Required` before destination checks, even with
+`-evaluate`. The proxy strips proxy credentials and preserves the destination's
+`Authorization` header. Without `-auth-file`, authentication is disabled.
+The separate admin listener serves `GET /healthz` without credentials.
+
+The listeners have no TLS. Basic credentials travel unencrypted to the proxy,
+even when CONNECT establishes an HTTPS tunnel. Use only a trusted connection.
+Library callers can use `p.HandlerWithBasicAuthFile(path)` in place of `p.Handler()`.
 
 ## Destination allow list
 
@@ -50,7 +83,3 @@ rejects IP literals and invalid hostnames. File validation still applies.
 
 Library callers can use `NewWithAllowListFile(path)` instead of `New()`, adding
 `WithEvaluateAllowList()` to enable evaluation mode.
-
-There is no authentication or TLS on the listeners. Keep both listeners private;
-do not expose this proxy to untrusted clients. HTTP upgrades are unsupported;
-use CONNECT for tunnels instead.

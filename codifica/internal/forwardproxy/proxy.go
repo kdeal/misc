@@ -16,7 +16,7 @@ import (
 )
 
 // Proxy allows hostname destinations, including names resolving to private IPs.
-// It provides no authentication and must not be exposed to untrusted clients.
+// Keep both listeners private, even when using Basic authentication.
 type Proxy struct {
 	evaluateAllowList bool
 	allowList         map[string]struct{}
@@ -57,7 +57,7 @@ func newProxy(allowList map[string]struct{}) *Proxy {
 	return p
 }
 
-// Handler serves forward-proxy requests, not admin routes.
+// Handler serves forward-proxy requests without authentication.
 func (p *Proxy) Handler() http.Handler {
 	return http.HandlerFunc(p.serveHTTP)
 }

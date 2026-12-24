@@ -29,8 +29,13 @@ The proxy listens on `127.0.0.1:8081`, with a separate admin listener on
 `127.0.0.1:8082`, configured in `cmd/forwardproxy/main.go`. It forwards HTTP and
 supports HTTPS CONNECT tunnels. Only hostname destinations are allowed; literal
 IP addresses are rejected. Hostnames resolving to private or loopback addresses
-are allowed. There is no authentication: keep the listeners private. Shutdown
+are allowed. Keep both listeners private. Shutdown
 closes active tunnels as well as ordinary HTTP connections.
+
+To require Basic authentication for HTTP and CONNECT, put one `username:password`
+line in a private file and start the proxy with `-auth-file /path/to/credentials`.
+Without this flag the proxy accepts unauthenticated requests. The admin health
+check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 
 To restrict destinations, pass `-allow-list ./allowed-hosts.txt` with one
 `hostname:ports` entry per line. Use `example.com:80,443` for selected ports or
@@ -87,7 +92,7 @@ go build -o bin/web ./cmd/web
 
 Introduce shared domain packages only when real behavior needs them, not a
 generic framework up front.
-Proxy authentication, listener TLS, fine-grained access control, and upstream
+Listener TLS, fine-grained access control, and upstream
 routing are not yet implemented. The listeners use the standard library's default
 timeouts, without header-read or whole-request deadlines.
 
