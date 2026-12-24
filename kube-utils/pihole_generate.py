@@ -98,23 +98,30 @@ def sync_entries(
 ) -> None:
     existing = set(fetch_config(base_url, sid, element))
     desired_set = set(desired)
+    additions = desired_set - existing
+    removals = existing - desired_set
+    counts = f"{element}: {len(existing)} in Pi-hole, {len(desired_set)} desired"
+    if not additions and not removals:
+        print(f"{counts}, no changes needed")
+        return
+    print(f"{counts}, {len(additions)} to add, {len(removals)} to remove")
     add_action = "Would add" if dry_run else "Adding"
     remove_action = "Would remove" if dry_run else "Removing"
 
     # Pi-hole rejects duplicate aliases. Replace CNAMEs in one configuration
     # update so a changed target never coexists with its previous value.
     replace_cnames = element == DNS_CNAME_ELEMENT
-    for value in sorted(desired_set - existing):
+    for value in sorted(additions):
         print(f"{add_action} {element}: {value}")
         if not dry_run and not replace_cnames:
             update_entry(base_url, sid, element, value, "PUT")
 
-    for value in sorted(existing - desired_set):
+    for value in sorted(removals):
         print(f"{remove_action} {element}: {value}")
         if not dry_run and not replace_cnames:
             update_entry(base_url, sid, element, value, "DELETE")
 
-    if replace_cnames and not dry_run and desired_set != existing:
+    if replace_cnames and not dry_run:
         api_request(
             "PATCH", f"{base_url}/api/config", sid,
             payload={"config": {"dns": {"cnameRecords": sorted(desired_set)}}},
@@ -162,6 +169,8 @@ def main() -> None:
         help="Print planned additions and removals without changing Pi-hole.",
     )
     args = parser.parse_args()
+    mode = "dry run" if args.dry_run else "apply"
+    print(f"Starting Pi-hole sync ({mode})")
 
     password = os.environ.get(PIHOLE_API_KEY_ENV, "")
     base_url = normalize_base_url(required_env(PIHOLE_BASE_URL_ENV))
@@ -173,6 +182,7 @@ def main() -> None:
     with pihole_session(base_url, password) as sid:
         sync_entries(base_url, sid, DNS_HOSTS_ELEMENT, hosts, dry_run=args.dry_run)
         sync_entries(base_url, sid, DNS_CNAME_ELEMENT, cnames, dry_run=args.dry_run)
+    print(f"Pi-hole sync complete ({mode})")
 
 
 if __name__ == "__main__":
