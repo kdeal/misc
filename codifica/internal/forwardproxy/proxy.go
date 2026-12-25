@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Proxy allows hostname destinations, including names resolving to private IPs.
+// Proxy accepts hostname destinations. Private addresses are allowed by default.
 // Keep both listeners private, even when using Basic authentication.
 type Proxy struct {
 	evaluateAllowList bool
@@ -51,7 +51,7 @@ func newProxy(allowList map[string]struct{}) *Proxy {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "upstream unavailable", http.StatusBadGateway)
+			upstreamError(w, err)
 		},
 	}
 	return p
@@ -164,9 +164,11 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CONNECT requires HTTP/1", http.StatusNotImplemented)
 		return
 	}
-	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "tcp", r.Host)
+	dialCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	upstream, err := p.transport.DialContext(dialCtx, "tcp", r.Host)
+	cancel()
 	if err != nil {
-		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		upstreamError(w, err)
 		return
 	}
 	defer upstream.Close()

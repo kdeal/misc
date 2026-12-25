@@ -25,16 +25,15 @@ curl --proxy http://127.0.0.1:8081 https://example.com
 curl http://127.0.0.1:8082/healthz
 ```
 
-The proxy listens on `127.0.0.1:8081`, with a separate admin listener on
-`127.0.0.1:8082`, configured in `cmd/forwardproxy/main.go`. It forwards HTTP and
+The proxy defaults to `-listen 127.0.0.1:8081` and `-admin-listen 127.0.0.1:8082`. It forwards HTTP and
 supports HTTPS CONNECT tunnels. Only hostname destinations are allowed; literal
 IP addresses are rejected. Hostnames resolving to private or loopback addresses
-are allowed. Keep both listeners private. Shutdown
+are allowed by default. Use `-public-only` to block these at dial time. Keep both listeners private. Shutdown
 closes active tunnels as well as ordinary HTTP connections.
 
 To require Basic authentication for HTTP and CONNECT, put one `username:password`
 pair per line in a private file and start the proxy with `-auth-file /path/to/credentials`.
-Without this flag the proxy accepts unauthenticated requests. The admin health
+This flag is required unless the proxy binds to a literal loopback IP. The admin health
 check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 
 To restrict destinations, pass `-allow-list ./allowed-hosts.txt` with one
@@ -93,8 +92,8 @@ go build -o bin/web ./cmd/web
 Introduce shared domain packages only when real behavior needs them, not a
 generic framework up front.
 Listener TLS, fine-grained access control, and upstream
-routing are not yet implemented. The listeners use the standard library's default
-timeouts, without header-read or whole-request deadlines.
+routing are not yet implemented. Both forward proxy listeners use a 10-second header timeout
+and a 90-second idle timeout.
 
 ## Check
 
