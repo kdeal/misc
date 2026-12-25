@@ -1,7 +1,6 @@
 package forwardproxy
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -15,7 +14,7 @@ type Files struct {
 }
 
 type policy struct {
-	users     map[string][sha256.Size]byte
+	users     map[string]account
 	allowList map[string]struct{}
 }
 
@@ -24,7 +23,7 @@ func NewWithFiles(files Files) (*Proxy, error) {
 	if files.Evaluate && files.AllowList == "" {
 		return nil, errors.New("evaluation requires an allow list")
 	}
-	current, err := files.load()
+	current, err := files.load(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +33,7 @@ func NewWithFiles(files Files) (*Proxy, error) {
 	return p, nil
 }
 
-func (f Files) load() (*policy, error) {
+func (f Files) load(previous map[string]account) (*policy, error) {
 	var next policy
 	var err error
 	// Kubernetes publishes a projected volume by swapping its ..data symlink.
@@ -48,7 +47,7 @@ func (f Files) load() (*policy, error) {
 		}
 	}
 	if f.Auth != "" {
-		next.users, err = loadProxyUsers(f.Auth)
+		next.users, err = loadProxyUsers(f.Auth, previous)
 		if err != nil {
 			return nil, fmt.Errorf("load proxy credentials: %w", err)
 		}
@@ -81,8 +80,9 @@ func checkGeneration(path string, before os.FileInfo) error {
 // Reload reopens both paths so Kubernetes volume symlink swaps are observed.
 // A failed read or validation leaves the entire previous policy in effect.
 func (p *Proxy) Reload() error {
-	next, err := p.files.load()
+	next, err := p.files.load(p.policy.Load().users)
 	if err != nil {
+		p.reloadFailures.Add(1)
 		return err
 	}
 	p.policy.Store(next)

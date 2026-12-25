@@ -10,15 +10,22 @@ import (
 
 	"os"
 	"strings"
+	"sync/atomic"
 	"unicode"
+	"unicode/utf8"
 )
 
-func loadProxyUsers(path string) (map[string][sha256.Size]byte, error) {
+type account struct {
+	digest   [sha256.Size]byte
+	requests *atomic.Uint64
+}
+
+func loadProxyUsers(path string, previous map[string]account) (map[string]account, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	users := make(map[string][sha256.Size]byte)
+	users := make(map[string]account)
 	line := 0
 	for credentials := range strings.Lines(string(data)) {
 		line++
@@ -26,7 +33,7 @@ func loadProxyUsers(path string) (map[string][sha256.Size]byte, error) {
 			credentials = strings.TrimSuffix(s, "\r")
 		}
 		user, password, _ := strings.Cut(credentials, ":")
-		if strings.TrimSpace(user) == "" || strings.TrimSpace(password) == "" ||
+		if !utf8.ValidString(user) || strings.TrimSpace(user) == "" || strings.TrimSpace(password) == "" ||
 			strings.IndexFunc(credentials, unicode.IsControl) >= 0 {
 			return nil, fmt.Errorf("line %d: expected nonempty username:password", line)
 		}
@@ -34,7 +41,11 @@ func loadProxyUsers(path string) (map[string][sha256.Size]byte, error) {
 			return nil, fmt.Errorf("line %d: duplicate username", line)
 		}
 		// Copy the username so the map doesn't retain the plaintext file.
-		users[strings.Clone(user)] = sha256.Sum256([]byte(credentials))
+		requests := previous[user].requests
+		if requests == nil {
+			requests = new(atomic.Uint64)
+		}
+		users[strings.Clone(user)] = account{digest: sha256.Sum256([]byte(credentials)), requests: requests}
 	}
 	if len(users) == 0 {
 		return nil, errors.New("empty proxy credentials file")
@@ -42,20 +53,23 @@ func loadProxyUsers(path string) (map[string][sha256.Size]byte, error) {
 	return users, nil
 }
 
-func validProxyAuth(values []string, users map[string][sha256.Size]byte) bool {
+func authenticate(values []string, users map[string]account) (string, bool) {
 	if len(values) != 1 {
-		return false
+		return "", false
 	}
 	scheme, token, ok := strings.Cut(values[0], " ")
 	if !ok || !strings.EqualFold(scheme, "Basic") {
-		return false
+		return "", false
 	}
 	credentials, err := base64.StdEncoding.Strict().DecodeString(strings.TrimLeft(token, " "))
 	if err != nil {
-		return false
+		return "", false
 	}
 	user, _, _ := bytes.Cut(credentials, []byte(":"))
 	want, found := users[string(user)]
 	got := sha256.Sum256(credentials)
-	return subtle.ConstantTimeCompare(got[:], want[:]) == 1 && found
+	if subtle.ConstantTimeCompare(got[:], want.digest[:]) != 1 || !found {
+		return "", false
+	}
+	return string(user), true
 }

@@ -62,6 +62,22 @@ The separate admin listener serves `GET /healthz` without credentials.
 The listeners have no TLS. Basic credentials travel unencrypted to the proxy,
 even when CONNECT establishes an HTTPS tunnel. Use only a trusted connection.
 
+## Monitoring
+
+Keep the admin port private. Its unauthenticated `GET /metrics` endpoint exposes
+Prometheus text format. `codifica_proxy_requests_total` counts proxy requests,
+including authentication failures. `codifica_proxy_auth_failures_total` and
+`codifica_proxy_reload_failures_total` count rejected credentials and failed
+reloads. `codifica_proxy_active_tunnels` counts currently tracked CONNECT tunnels.
+
+`codifica_proxy_user_requests_total{user="alice"}` counts authenticated requests
+before destination checks. Usernames must be valid UTF-8. Counters survive
+password rotation and disappear when the username is removed. Only configured
+usernames are labels. Use structured logs for per-user destination usage. They
+record the verified username, destination host and port, method and client for
+valid destinations. Authentication failures log the client address only.
+Protect access to these logs and metrics.
+
 ## Rotating credentials and destinations
 
 By default the command reopens the configured files every 30 seconds. Set
