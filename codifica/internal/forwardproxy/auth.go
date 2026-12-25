@@ -7,28 +7,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/http"
+
 	"os"
 	"strings"
 	"unicode"
 )
-
-// HandlerWithBasicAuthFile requires proxy credentials for HTTP and CONNECT.
-// The file is read once and must contain one username:password line per user.
-func (p *Proxy) HandlerWithBasicAuthFile(path string) (http.Handler, error) {
-	users, err := loadProxyUsers(path)
-	if err != nil {
-		return nil, err
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !validProxyAuth(r.Header.Values("Proxy-Authorization"), users) {
-			w.Header().Set("Proxy-Authenticate", `Basic realm="codifica"`)
-			http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
-			return
-		}
-		p.serveHTTP(w, r)
-	}), nil
-}
 
 func loadProxyUsers(path string) (map[string][sha256.Size]byte, error) {
 	data, err := os.ReadFile(path)

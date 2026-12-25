@@ -22,11 +22,7 @@ func authFile(t *testing.T, contents string) string {
 
 func authenticatedProxyURL(t *testing.T, p *Proxy) *url.URL {
 	t.Helper()
-	handler, err := p.HandlerWithBasicAuthFile(authFile(t, "alice:pass:word\r\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(handler)
+	server := httptest.NewServer(p.Handler())
 	t.Cleanup(server.Close)
 	proxyURL, err := url.Parse(server.URL)
 	if err != nil {
@@ -37,15 +33,12 @@ func authenticatedProxyURL(t *testing.T, p *Proxy) *url.URL {
 }
 
 func TestProxyAuth(t *testing.T) {
-	p, err := NewWithAllowListFile(allowListFile(t, ""))
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, ""), Auth: authFile(t, "alice:secret\r\nbob:pass:word")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	handler, err := p.HandlerWithBasicAuthFile(authFile(t, "alice:secret\r\nbob:pass:word"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := p.Handler()
 	token := func(pair string) string {
 		return base64.StdEncoding.EncodeToString([]byte(pair))
 	}
@@ -100,22 +93,20 @@ func TestProxyAuth(t *testing.T) {
 }
 
 func TestInvalidAuthFile(t *testing.T) {
-	p := New()
-	defer p.Close()
 	for _, contents := range []string{
 		"", "secret", ":secret", "alice:", "alice:  ", "alice:secret\nbob:",
 		"alice:secret\nalice:other", "alice:secret\nalice:secret\n",
 		"alice:secret\n\r\n", "alice:secret\x00", "alice:secret\t",
 	} {
-		handler, err := p.HandlerWithBasicAuthFile(authFile(t, contents))
-		if err == nil || handler != nil {
+		p, err := NewWithFiles(Files{Auth: authFile(t, contents)})
+		if err == nil || p != nil {
 			t.Fatal("accepted invalid credentials")
 		}
 		if strings.Contains(err.Error(), "secret") {
 			t.Fatal("error revealed credentials")
 		}
 	}
-	if _, err := p.HandlerWithBasicAuthFile(filepath.Join(t.TempDir(), "missing")); err == nil {
+	if _, err := NewWithFiles(Files{Auth: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("accepted missing file")
 	}
 }

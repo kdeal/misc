@@ -18,6 +18,7 @@ import (
 )
 
 type config struct {
+	reload                     time.Duration
 	listen, admin, auth, allow string
 	evaluate, publicOnly       bool
 }
@@ -25,6 +26,7 @@ type config struct {
 func parseConfig(args []string) (config, error) {
 	var c config
 	f := flag.NewFlagSet("forwardproxy", flag.ContinueOnError)
+	f.DurationVar(&c.reload, "reload-interval", 30*time.Second, "poll access files at this interval (0 disables)")
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
 	f.StringVar(&c.allow, "allow-list", "", "allowed hostname:ports file")
@@ -45,6 +47,9 @@ func parseConfig(args []string) (config, error) {
 	})
 	if emptyPath {
 		return c, errors.New("explicitly supplied flags must not be empty")
+	}
+	if c.reload < 0 {
+		return c, errors.New("-reload-interval cannot be negative")
 	}
 	if c.evaluate && c.allow == "" {
 		return c, errors.New("-evaluate requires -allow-list")
@@ -78,33 +83,22 @@ func main() {
 }
 
 func run(ctx context.Context, c config) error {
-	var proxy *forwardproxy.Proxy
-	if c.allow != "" {
-		var options []forwardproxy.AllowListOption
-		if c.evaluate {
-			options = append(options, forwardproxy.WithEvaluateAllowList())
-		}
-		var err error
-		proxy, err = forwardproxy.NewWithAllowListFile(c.allow, options...)
-		if err != nil {
-			return err
-		}
-	} else {
-		proxy = forwardproxy.New()
+	proxy, err := forwardproxy.NewWithFiles(forwardproxy.Files{
+		Auth: c.auth, AllowList: c.allow, Evaluate: c.evaluate,
+	})
+	if err != nil {
+		return err
 	}
 	defer proxy.Close()
 	if c.publicOnly {
 		proxy.RestrictToPublicIPs()
 	}
-	handler := proxy.Handler()
-	if c.auth != "" {
-		var err error
-		handler, err = proxy.HandlerWithBasicAuthFile(c.auth)
-		if err != nil {
-			return err
-		}
+	if c.reload > 0 && (c.auth != "" || c.allow != "") {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go pollFiles(ctx, proxy, c.reload)
 	}
-	server := httpserver.New(c.listen, handler)
+	server := httpserver.New(c.listen, proxy.Handler())
 	admin := httpserver.New(c.admin, proxy.AdminHandler())
 	for _, s := range []*http.Server{server, admin} {
 		s.ReadHeaderTimeout = 10 * time.Second
@@ -113,4 +107,19 @@ func run(ctx context.Context, c config) error {
 	// Shutdown does not close hijacked connections; close them explicitly.
 	server.RegisterOnShutdown(func() { _ = proxy.Close() })
 	return httpserver.Run(ctx, server, admin)
+}
+
+func pollFiles(ctx context.Context, proxy *forwardproxy.Proxy, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := proxy.Reload(); err != nil {
+				slog.Error("proxy reload failed, keeping previous access rules", "error", err)
+			}
+		}
+	}
 }

@@ -44,6 +44,8 @@ applies to HTTP and CONNECT; unlisted destinations receive
 403. Every allow-list miss is logged. Add `-evaluate` to log misses without
 blocking unlisted hostnames. An empty file denies all destinations in enforcement
 mode, and an invalid or unreadable file prevents startup in either mode.
+The proxy reloads configured access files every 30 seconds by default. A failed
+reload keeps the last valid rules. Use `-reload-interval 0` to disable polling.
 Without the allow-list flag, all valid hostnames remain allowed. See the
 [forward proxy documentation](internal/forwardproxy/README.md) for file syntax.
 
