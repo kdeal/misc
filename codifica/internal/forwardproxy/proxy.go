@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Proxy accepts hostname destinations. Private addresses are allowed by default.
@@ -37,7 +38,6 @@ func newProxy(allowList map[string]struct{}) *Proxy {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Dial destinations directly, ignoring environment proxy settings.
 	transport.Proxy = nil
-	transport.DialContext = outboundDialer(false).DialContext
 	p := &Proxy{allowList: allowList, transport: transport, ctx: ctx, cancel: cancel, tunnels: make(map[net.Conn]net.Conn)}
 	p.forward = &httputil.ReverseProxy{
 		Transport: transport,
@@ -164,7 +164,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CONNECT requires HTTP/1", http.StatusNotImplemented)
 		return
 	}
-	upstream, err := p.transport.DialContext(r.Context(), "tcp", r.Host)
+	dialCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	upstream, err := p.transport.DialContext(dialCtx, "tcp", r.Host)
+	cancel()
 	if err != nil {
 		upstreamError(w, err)
 		return
