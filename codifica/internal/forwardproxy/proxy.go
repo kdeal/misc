@@ -12,10 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
-// Proxy allows hostname destinations, including names resolving to private IPs.
+// Proxy accepts hostname destinations. Private addresses are allowed by default.
 // Keep both listeners private, even when using Basic authentication.
 type Proxy struct {
 	evaluateAllowList bool
@@ -38,6 +37,7 @@ func newProxy(allowList map[string]struct{}) *Proxy {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Dial destinations directly, ignoring environment proxy settings.
 	transport.Proxy = nil
+	transport.DialContext = outboundDialer(false).DialContext
 	p := &Proxy{allowList: allowList, transport: transport, ctx: ctx, cancel: cancel, tunnels: make(map[net.Conn]net.Conn)}
 	p.forward = &httputil.ReverseProxy{
 		Transport: transport,
@@ -51,7 +51,7 @@ func newProxy(allowList map[string]struct{}) *Proxy {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			http.Error(w, "upstream unavailable", http.StatusBadGateway)
+			upstreamError(w, err)
 		},
 	}
 	return p
@@ -164,9 +164,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CONNECT requires HTTP/1", http.StatusNotImplemented)
 		return
 	}
-	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "tcp", r.Host)
+	upstream, err := p.transport.DialContext(r.Context(), "tcp", r.Host)
 	if err != nil {
-		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+		upstreamError(w, err)
 		return
 	}
 	defer upstream.Close()
