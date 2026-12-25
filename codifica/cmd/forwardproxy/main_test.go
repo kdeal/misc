@@ -14,7 +14,7 @@ func TestConfig(t *testing.T) {
 		"-listen :8081", "-listen 0.0.0.0:8081", "-listen [::]:8081",
 		"-listen localhost:8081", "-listen 10.42.0.2:8081",
 		"-listen :8081 -auth-file=", "-auth-file=", "-allow-list=", "-evaluate",
-		"-listen bad", "ignored -auth-file users",
+		"-listen bad", "-reload-interval=-1s", "ignored -auth-file users",
 	} {
 		if _, err := parseConfig(strings.Fields(args)); err == nil {
 			t.Errorf("accepted %q", args)

@@ -1,0 +1,90 @@
+package forwardproxy
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+)
+
+// Files selects the access controls applied together to each request.
+// An omitted path disables that control. An empty allow list denies everything.
+type Files struct {
+	Auth, AllowList string
+	Evaluate        bool
+}
+
+type policy struct {
+	users     map[string][sha256.Size]byte
+	allowList map[string]struct{}
+}
+
+// NewWithFiles validates all configured files before returning a usable proxy.
+func NewWithFiles(files Files) (*Proxy, error) {
+	if files.Evaluate && files.AllowList == "" {
+		return nil, errors.New("evaluation requires an allow list")
+	}
+	current, err := files.load()
+	if err != nil {
+		return nil, err
+	}
+	p := New()
+	p.files = files
+	p.policy.Store(current)
+	return p, nil
+}
+
+func (f Files) load() (*policy, error) {
+	var next policy
+	var err error
+	// Kubernetes publishes a projected volume by swapping its ..data symlink.
+	// If it swaps between reads, the credentials path will point to a different
+	// file after loading the destinations, even when its contents are unchanged.
+	var before os.FileInfo
+	if f.Auth != "" && f.AllowList != "" {
+		before, err = os.Stat(f.Auth)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if f.Auth != "" {
+		next.users, err = loadProxyUsers(f.Auth)
+		if err != nil {
+			return nil, fmt.Errorf("load proxy credentials: %w", err)
+		}
+	}
+	if f.AllowList != "" {
+		next.allowList, err = loadAllowList(f.AllowList)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if before != nil {
+		if err := checkGeneration(f.Auth, before); err != nil {
+			return nil, err
+		}
+	}
+	return &next, nil
+}
+
+func checkGeneration(path string, before os.FileInfo) error {
+	after, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) || before.Size() != after.Size() {
+		return errors.New("credentials changed while loading access rules")
+	}
+	return nil
+}
+
+// Reload reopens both paths so Kubernetes volume symlink swaps are observed.
+// A failed read or validation leaves the entire previous policy in effect.
+func (p *Proxy) Reload() error {
+	next, err := p.files.load()
+	if err != nil {
+		return err
+	}
+	p.policy.Store(next)
+	return nil
+}

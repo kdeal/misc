@@ -56,11 +56,7 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 		{"evaluate port list miss", "localhost:1,2", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var options []AllowListOption
-			if tc.evaluate {
-				options = append(options, WithEvaluateAllowList())
-			}
-			p, err := NewWithAllowListFile(allowListFile(t, tc.list), options...)
+			p, err := NewWithFiles(Files{AllowList: allowListFile(t, tc.list), Evaluate: tc.evaluate})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,16 +110,16 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 }
 
 func TestAllowListFile(t *testing.T) {
-	p, err := NewWithAllowListFile(allowListFile(t, "# destinations\r\n\r\n EXAMPLE.com.:* \r\nexample.com:*\nlocalhost:*\n"))
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "# destinations\r\n\r\n EXAMPLE.com.:* \r\nexample.com:*\nlocalhost:*\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if len(p.allowList) != 2 {
-		t.Fatalf("expected two unique hosts, got %v", p.allowList)
+	if len(p.policy.Load().allowList) != 2 {
+		t.Fatalf("expected two unique hosts, got %v", p.policy.Load().allowList)
 	}
 	for _, host := range []string{"example.com", "EXAMPLE.COM", "Example.Com."} {
-		if _, ok := p.allowList[allowListKey(host, "*")]; !ok {
+		if _, ok := p.policy.Load().allowList[allowListKey(host, "*")]; !ok {
 			t.Errorf("host %q not matched", host)
 		}
 	}
@@ -132,7 +128,7 @@ func TestAllowListFile(t *testing.T) {
 func TestInvalidAllowListFile(t *testing.T) {
 	for _, host := range []string{"example.com", "example.com:80,", "example.com:,443", "example.com:80,,443", "example.com:*,443", "example.com:80,*", "example.com:80,65536", "example.com:80,https", "example.com:80, 443", "127.0.0.1", "::1", "*.example.com:*", "https://example.com", "example.com:", "example.com:0", "example.com:65536", "example.com:https", "example.com:443:80", "127.0.0.1:80", "[::1]:443", "bad host", "bad..test", "example.com # comment", strings.Repeat("a", 70000)} {
 		t.Run(host[:min(len(host), 40)], func(t *testing.T) {
-			p, err := NewWithAllowListFile(allowListFile(t, "example.com:80\n"+host+"\n"))
+			p, err := NewWithFiles(Files{AllowList: allowListFile(t, "example.com:80\n"+host+"\n")})
 			if err == nil {
 				p.Close()
 				t.Fatal("invalid allow list accepted")
@@ -142,13 +138,13 @@ func TestInvalidAllowListFile(t *testing.T) {
 			}
 		})
 	}
-	if _, err := NewWithAllowListFile(filepath.Join(t.TempDir(), "missing")); err == nil {
+	if _, err := NewWithFiles(Files{AllowList: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("missing file accepted")
 	}
 }
 
 func TestAllowListPorts(t *testing.T) {
-	p, err := NewWithAllowListFile(allowListFile(t, "EXAMPLE.com.:00080,443,443\nexample.com:8081\nother.test:*\n"))
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "EXAMPLE.com.:00080,443,443\nexample.com:8081\nother.test:*\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +182,7 @@ func TestAllowListPorts(t *testing.T) {
 
 func TestAllowListRejectsDestinations(t *testing.T) {
 	for _, contents := range []string{"example.com:*\n", "# deny all\n"} {
-		p, err := NewWithAllowListFile(allowListFile(t, contents))
+		p, err := NewWithFiles(Files{AllowList: allowListFile(t, contents)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +200,7 @@ func TestAllowListRejectsDestinations(t *testing.T) {
 				}
 			}
 		}
-		if len(p.allowList) == 0 {
+		if len(p.policy.Load().allowList) == 0 {
 			w := httptest.NewRecorder()
 			p.Handler().ServeHTTP(w, httptest.NewRequest("GET", "http://example.com/", nil))
 			if w.Code != http.StatusForbidden {

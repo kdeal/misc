@@ -12,33 +12,31 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Proxy accepts hostname destinations. Private addresses are allowed by default.
 // Keep both listeners private, even when using Basic authentication.
 type Proxy struct {
-	evaluateAllowList bool
-	allowList         map[string]struct{}
-	transport         *http.Transport
-	forward           *httputil.ReverseProxy
-	ctx               context.Context
-	cancel            context.CancelFunc
-	mu                sync.Mutex
-	closed            bool
-	tunnels           map[net.Conn]net.Conn
+	files     Files
+	policy    atomic.Pointer[policy]
+	transport *http.Transport
+	forward   *httputil.ReverseProxy
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	closed    bool
+	tunnels   map[net.Conn]net.Conn
 }
 
 func New() *Proxy {
-	return newProxy(nil)
-}
-
-func newProxy(allowList map[string]struct{}) *Proxy {
 	ctx, cancel := context.WithCancel(context.Background())
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Dial destinations directly, ignoring environment proxy settings.
 	transport.Proxy = nil
-	p := &Proxy{allowList: allowList, transport: transport, ctx: ctx, cancel: cancel, tunnels: make(map[net.Conn]net.Conn)}
+	p := &Proxy{transport: transport, ctx: ctx, cancel: cancel, tunnels: make(map[net.Conn]net.Conn)}
+	p.policy.Store(&policy{})
 	p.forward = &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -57,7 +55,7 @@ func newProxy(allowList map[string]struct{}) *Proxy {
 	return p
 }
 
-// Handler serves forward-proxy requests without authentication.
+// Handler serves forward-proxy requests under the current access policy.
 func (p *Proxy) Handler() http.Handler {
 	return http.HandlerFunc(p.serveHTTP)
 }
@@ -80,6 +78,12 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy stopped", http.StatusServiceUnavailable)
 		return
 	}
+	access := p.policy.Load()
+	if access.users != nil && !validProxyAuth(r.Header.Values("Proxy-Authorization"), access.users) {
+		w.Header().Set("Proxy-Authenticate", `Basic realm="codifica"`)
+		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
+		return
+	}
 	host := r.URL.Hostname()
 	port := r.URL.Port()
 	if r.Method == http.MethodConnect {
@@ -100,12 +104,12 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if port == "" {
 		port = "80"
 	}
-	if p.allowList != nil {
-		if !p.allowsDestination(host, port) {
+	if access.allowList != nil {
+		if !access.allowsDestination(host, port) {
 			slog.WarnContext(r.Context(), "destination is not in the allow list",
 				"host", host, "port", port, "method", r.Method, "client", r.RemoteAddr,
-				"evaluate", p.evaluateAllowList)
-			if !p.evaluateAllowList {
+				"evaluate", p.files.Evaluate)
+			if !p.files.Evaluate {
 				http.Error(w, "destination is not in the allow list", http.StatusForbidden)
 				return
 			}
