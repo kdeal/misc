@@ -1,10 +1,12 @@
 package forwardproxy
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -13,23 +15,28 @@ var errRestrictedIP = errors.New("destination IP is restricted")
 
 // RestrictToPublicIPs must be called before serving any requests.
 func (p *Proxy) RestrictToPublicIPs() {
-	p.transport.DialContext = outboundDialer(true).DialContext
+	p.transport.DialContext = dialPublic
 }
 
-func outboundDialer(publicOnly bool) *net.Dialer {
-	d := &net.Dialer{Timeout: 10 * time.Second}
-	if publicOnly {
-		// Control sees the actual numeric address of each connection attempt,
-		// including fallback addresses. Never resolve a checked name a second time.
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			target, err := netip.ParseAddrPort(address)
-			if err != nil || !publicIP(target.Addr()) {
-				return errRestrictedIP
-			}
-			return nil
+func dialPublic(ctx context.Context, network, address string) (net.Conn, error) {
+	// Match the HTTP transport timeout. CONNECT sets a shorter context deadline.
+	d := net.Dialer{Timeout: 30 * time.Second}
+	// Go can race multiple candidate IPs and return only the first error.
+	// Remember any denied attempt so a failed dial reports the policy decision.
+	var denied atomic.Bool
+	d.Control = func(_, candidate string, _ syscall.RawConn) error {
+		target, err := netip.ParseAddrPort(candidate)
+		if err != nil || !publicIP(target.Addr()) {
+			denied.Store(true)
+			return errRestrictedIP
 		}
+		return nil
 	}
-	return d
+	conn, err := d.DialContext(ctx, network, address)
+	if err != nil && denied.Load() {
+		return nil, errRestrictedIP
+	}
+	return conn, err
 }
 
 // IsGlobalUnicast includes several reserved ranges and translation prefixes.
