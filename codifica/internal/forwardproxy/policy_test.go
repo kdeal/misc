@@ -35,12 +35,19 @@ func TestPolicyReload(t *testing.T) {
 	}
 	// A recorder cannot hijack, so an allowed request ends with 501.
 	check("a:old", "old.test", 501)
+	before, err := os.Stat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tmp := link + ".new"
 	if err := os.Symlink(authFile(t, "b:new"), tmp); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(tmp, link); err != nil {
 		t.Fatal(err)
+	}
+	if checkGeneration(link, before) == nil {
+		t.Fatal("accepted a generation change between file reads")
 	}
 	write := func(path, s string) {
 		t.Helper()

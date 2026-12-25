@@ -3,6 +3,7 @@ package forwardproxy
 import (
 	"errors"
 	"fmt"
+	"os"
 )
 
 // Files selects the access controls applied together to each request.
@@ -35,6 +36,16 @@ func NewWithFiles(files Files) (*Proxy, error) {
 func (f Files) load(previous map[string]account) (*policy, error) {
 	var next policy
 	var err error
+	// Kubernetes publishes a projected volume by swapping its ..data symlink.
+	// If it swaps between reads, the credentials path will point to a different
+	// file after loading the destinations, even when its contents are unchanged.
+	var before os.FileInfo
+	if f.Auth != "" && f.AllowList != "" {
+		before, err = os.Stat(f.Auth)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if f.Auth != "" {
 		next.users, err = loadProxyUsers(f.Auth, previous)
 		if err != nil {
@@ -47,7 +58,23 @@ func (f Files) load(previous map[string]account) (*policy, error) {
 			return nil, err
 		}
 	}
+	if before != nil {
+		if err := checkGeneration(f.Auth, before); err != nil {
+			return nil, err
+		}
+	}
 	return &next, nil
+}
+
+func checkGeneration(path string, before os.FileInfo) error {
+	after, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) || before.Size() != after.Size() {
+		return errors.New("credentials changed while loading access rules")
+	}
+	return nil
 }
 
 // Reload reopens both paths so Kubernetes volume symlink swaps are observed.
