@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +47,9 @@ func TestHTTPForwarding(t *testing.T) {
 		if r.Method != "POST" || r.URL.RequestURI() != "/hello?q=world" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		}
+		if r.Header.Get("Authorization") != "Bearer origin" {
+			t.Error("origin authorization changed")
+		}
 		for _, header := range []string{"Proxy-Authorization", "Proxy-Connection", "X-Hop", "Connection"} {
 			if r.Header.Get(header) != "" {
 				t.Errorf("forwarded %s header", header)
@@ -66,15 +68,13 @@ func TestHTTPForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	server := httptest.NewServer(p.Handler())
-	defer server.Close()
-	proxyURL, _ := url.Parse(server.URL)
+	proxyURL := authenticatedProxyURL(t, p)
 	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	target := strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1) + "/hello?q=world"
 	req, _ := http.NewRequest(http.MethodPost, target, strings.NewReader("payload"))
-	req.Header.Set("Proxy-Authorization", "Basic secret")
+	req.Header.Set("Authorization", "Bearer origin")
 	req.Header.Set("Proxy-Connection", "keep-alive")
 	req.Header.Set("Connection", "X-Hop")
 	req.Header.Set("X-Hop", "secret")
@@ -213,6 +213,9 @@ func TestConnectAndClose(t *testing.T) {
 
 func TestHTTPSConnect(t *testing.T) {
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("forwarded proxy credentials")
+		}
 		_, _ = io.WriteString(w, "secure response")
 	}))
 	defer upstream.Close()
@@ -221,9 +224,7 @@ func TestHTTPSConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	server := httptest.NewServer(p.Handler())
-	defer server.Close()
-	proxyURL, _ := url.Parse(server.URL)
+	proxyURL := authenticatedProxyURL(t, p)
 	transport := upstream.Client().Transport.(*http.Transport).Clone()
 	transport.TLSClientConfig = transport.TLSClientConfig.Clone()
 	transport.TLSClientConfig.ServerName = "example.com"

@@ -15,6 +15,12 @@ import (
 func main() {
 	allowList := flag.String("allow-list", "", "path to a file of allowed destinations (hostname:80,443 or hostname:*, one per line)")
 	evaluate := flag.Bool("evaluate", false, "log allow-list misses without blocking them (requires -allow-list)")
+	// Distinguish an omitted flag from an explicitly empty path.
+	var authFile *string
+	flag.Func("auth-file", "require proxy Basic auth using a file with one username:password pair per line", func(path string) error {
+		authFile = &path
+		return nil
+	})
 	flag.Parse()
 	if *evaluate && *allowList == "" {
 		slog.Error("-evaluate requires -allow-list")
@@ -39,7 +45,16 @@ func main() {
 	} else {
 		proxy = forwardproxy.New()
 	}
-	server := httpserver.New("127.0.0.1:8081", proxy.Handler())
+	handler := proxy.Handler()
+	if authFile != nil {
+		var err error
+		handler, err = proxy.HandlerWithBasicAuthFile(*authFile)
+		if err != nil {
+			slog.Error("load proxy credentials", "error", err)
+			os.Exit(1)
+		}
+	}
+	server := httpserver.New("127.0.0.1:8081", handler)
 	admin := httpserver.New("127.0.0.1:8082", proxy.AdminHandler())
 	// Shutdown does not close hijacked connections; close them explicitly.
 	server.RegisterOnShutdown(func() { _ = proxy.Close() })
