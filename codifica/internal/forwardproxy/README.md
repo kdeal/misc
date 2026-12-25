@@ -69,7 +69,8 @@ By default the command reopens the configured files every 30 seconds. Set
 directories without `subPath` so Kubernetes can update the files. Allow time
 for Kubernetes to project each volume. Separate volumes may update at different
 times. For changes that must arrive together, project both keys from one Secret
-and coordinate policy changes conservatively.
+in one volume. A generation change during the two reads rejects that update
+until the next poll. With separate volumes, stage access changes conservatively.
 
 Each request uses one snapshot. A read or validation failure logs an error
 and keeps both previous files in effect, including previous passwords. An empty
