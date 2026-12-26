@@ -80,8 +80,9 @@ Protect access to these logs and metrics.
 
 ## Rotating credentials and destinations
 
-The command watches the parent directories of the configured files using
-`fsnotify`. A write, replacement, removal or Kubernetes `..data` symlink swap
+The Linux command watches the parent directories of the configured files using
+inotify. For nested Kubernetes keys it watches the projection root. A write,
+replacement, removal or Kubernetes `..data` symlink swap
 triggers a reload of both files after 100 ms of quiet. There is no periodic
 read. Use `-watch=false` for startup-only loading on filesystems that do not
 deliver notifications. Mount directories without `subPath` so Kubernetes can
@@ -94,10 +95,9 @@ triggers another reload. A lost watch stops the service so a supervisor can
 restart it. An event queue overflow triggers a fresh read.
 
 Each request uses one snapshot. A read or validation failure logs an error
-and keeps both previous files in effect, including previous passwords, until another change
-succeeds. An empty
-allow list is valid and denies all destinations in enforcement mode. Existing
-tunnels are unaffected. Library callers use `NewWithFiles(Files{Auth: path,
+and keeps both previous files in effect, including previous passwords, until
+another change succeeds. An empty allow list is valid and denies all
+destinations in enforcement mode. Existing tunnels are unaffected. Library callers use `NewWithFiles(Files{Auth: path,
 AllowList: list})` and call `Reload()` to refresh the policy.
 
 ## Destination allow list

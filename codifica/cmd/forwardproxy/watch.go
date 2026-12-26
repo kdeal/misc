@@ -1,83 +1,139 @@
+//go:build linux
+
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
+	"golang.org/x/sys/unix"
 )
 
 type fileWatcher struct {
-	*fsnotify.Watcher
-	dirs, targets map[string]bool
+	*os.File
+	targets map[int32]map[string]bool // watch descriptor -> basenames
 }
 
-// Watch the containing directories before the first read. Editors replace
-// files by rename, and Kubernetes swaps ..data without touching the key links.
+const lostWatch = unix.IN_MOVE_SELF | unix.IN_DELETE_SELF | unix.IN_UNMOUNT | unix.IN_IGNORED
+
+// Watch directories before the initial read. Editors replace files by rename,
+// and Kubernetes swaps ..data without touching the key links.
 func watchFiles(paths ...string) (*fileWatcher, error) {
-	w, err := fsnotify.NewWatcher()
+	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("initialize inotify: %w", err)
 	}
-	f := &fileWatcher{Watcher: w, dirs: make(map[string]bool), targets: make(map[string]bool)}
+	w := &fileWatcher{
+		File:    os.NewFile(uintptr(fd), "inotify"),
+		targets: make(map[int32]map[string]bool),
+	}
+	const mask = unix.IN_ONLYDIR | unix.IN_MOVE_SELF | unix.IN_DELETE_SELF |
+		unix.IN_CREATE | unix.IN_CLOSE_WRITE | unix.IN_MODIFY | unix.IN_ATTRIB |
+		unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO
 	for _, path := range paths {
 		if path == "" {
 			continue
 		}
-		name := filepath.Clean(path)
-		dir := filepath.Dir(name)
-		if !f.dirs[dir] {
-			if err := w.Add(dir); err != nil {
-				w.Close()
-				return nil, fmt.Errorf("watch %s: %w", dir, err)
-			}
-			f.dirs[dir] = true
+		path = watchEntry(path)
+		dir := filepath.Dir(path)
+		wd, err := unix.InotifyAddWatch(fd, dir, mask)
+		if err != nil {
+			w.Close()
+			return nil, fmt.Errorf("watch %s: %w", dir, err)
 		}
-		f.targets[name] = true
-		f.targets[filepath.Join(dir, "..data")] = true
+		// Adding the same directory twice returns the same descriptor.
+		if w.targets[int32(wd)] == nil {
+			w.targets[int32(wd)] = map[string]bool{"..data": true}
+		}
+		w.targets[int32(wd)][filepath.Base(path)] = true
 	}
-	return f, nil
+	return w, nil
 }
 
-func (f *fileWatcher) run(ctx context.Context, reload func() error) error {
-	// A one-shot timer coalesces a burst of writes. It stays idle between edits.
-	const debounce = 100 * time.Millisecond
-	timer := time.NewTimer(debounce)
-	timer.Stop()
-	defer timer.Stop()
+// Kubernetes projects nested keys through a top-level directory symlink
+// such as access -> ..data/access. Watch its stable parent, since the
+// directory behind the link is discarded on every volume update.
+func watchEntry(path string) string {
+	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if dest, err := os.Readlink(dir); err == nil && dest == filepath.Join("..data", filepath.Base(dir)) {
+			return dir
+		}
+	}
+	return path
+}
+
+// A read can contain several events, each followed by a padded filename.
+// Process the entire batch even after a match in case a watch was lost.
+func (w *fileWatcher) changed(buf []byte) (bool, error) {
+	var changed bool
+	for len(buf) > 0 {
+		var event unix.InotifyEvent
+		n, err := binary.Decode(buf, binary.NativeEndian, &event)
+		if err != nil {
+			return false, fmt.Errorf("decode inotify event: %w", err)
+		}
+		buf = buf[n:]
+		if event.Len > uint32(len(buf)) {
+			return false, errors.New("truncated inotify filename")
+		}
+		name, _, _ := bytes.Cut(buf[:event.Len], []byte{0})
+		buf = buf[event.Len:]
+		switch {
+		case event.Mask&lostWatch != 0:
+			return false, errors.New("lost access directory watch")
+		case event.Mask&unix.IN_Q_OVERFLOW != 0:
+			slog.Warn("inotify queue overflow, reloading access files")
+			changed = true
+		case w.targets[event.Wd][string(name)]:
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func (w *fileWatcher) run(ctx context.Context, reload func() error) error {
+	// The nonblocking descriptor participates in Go's network poller. Closing
+	// it interrupts an idle read without a periodic wakeup or a helper pipe.
+	stop := context.AfterFunc(ctx, func() { w.Close() })
+	defer stop()
+
+	var buf [16 * 1024]byte
+	var deadline time.Time
 	for {
-		select {
-		case <-ctx.Done():
+		if err := w.SetReadDeadline(deadline); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		n, err := w.Read(buf[:])
+		if ctx.Err() != nil {
 			return nil
-		case event, ok := <-f.Events:
-			if !ok {
-				return errors.New("access file watcher stopped")
-			}
-			name := filepath.Clean(event.Name)
-			if f.dirs[name] && event.Has(fsnotify.Remove|fsnotify.Rename) {
-				return fmt.Errorf("watched directory disappeared: %s", name)
-			}
-			if f.targets[name] {
-				timer.Reset(debounce)
-			}
-		case err, ok := <-f.Errors:
-			if !ok {
-				return errors.New("access file watcher stopped")
-			}
-			if !errors.Is(err, fsnotify.ErrEventOverflow) {
-				return fmt.Errorf("watch access files: %w", err)
-			}
-			// Some changes may have been dropped. Reconcile both files.
-			slog.Warn("access file watch overflow, reloading")
-			timer.Reset(debounce)
-		case <-timer.C:
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			deadline = time.Time{}
 			if err := reload(); err != nil {
 				slog.Error("proxy reload failed, keeping previous access rules", "error", err)
 			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read inotify events: %w", err)
+		}
+		changed, err := w.changed(buf[:n])
+		if err != nil {
+			return err
+		}
+		if changed {
+			// Coalesce bursts. Unrelated events never postpone a pending reload.
+			deadline = time.Now().Add(100 * time.Millisecond)
 		}
 	}
 }
