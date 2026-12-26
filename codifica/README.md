@@ -3,8 +3,8 @@
 A Go service scaffold for an HTML website, a forward HTTP proxy with a separate
 admin listener, and reverse proxies for services such as GitHub, OpenAI, npm,
 and Cargo. The website, forward proxy, and ChatGPT subscription proxy have
-separate binaries; other service-specific reverse proxies are planned. The proxy uses
-`fsnotify` for filesystem notifications.
+separate binaries; other service-specific reverse proxies are planned. The forward
+proxy runs on Linux and uses inotify through `golang.org/x/sys/unix`.
 
 ## Run
 
