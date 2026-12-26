@@ -18,7 +18,7 @@ import (
 )
 
 type config struct {
-	reload                     time.Duration
+	watch                      bool
 	listen, admin, auth, allow string
 	evaluate, publicOnly       bool
 }
@@ -26,7 +26,7 @@ type config struct {
 func parseConfig(args []string) (config, error) {
 	var c config
 	f := flag.NewFlagSet("forwardproxy", flag.ContinueOnError)
-	f.DurationVar(&c.reload, "reload-interval", 30*time.Second, "poll access files at this interval (0 disables)")
+	f.BoolVar(&c.watch, "watch", true, "watch credentials and destination files for changes")
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
 	f.StringVar(&c.allow, "allow-list", "", "allowed hostname:ports file")
@@ -47,9 +47,6 @@ func parseConfig(args []string) (config, error) {
 	})
 	if emptyPath {
 		return c, errors.New("explicitly supplied flags must not be empty")
-	}
-	if c.reload < 0 {
-		return c, errors.New("-reload-interval cannot be negative")
 	}
 	if c.evaluate && c.allow == "" {
 		return c, errors.New("-evaluate requires -allow-list")
@@ -83,6 +80,15 @@ func main() {
 }
 
 func run(ctx context.Context, c config) error {
+	var watcher *fileWatcher
+	if c.watch && (c.auth != "" || c.allow != "") {
+		var err error
+		watcher, err = watchFiles(c.auth, c.allow)
+		if err != nil {
+			return err
+		}
+		defer watcher.Close()
+	}
 	proxy, err := forwardproxy.NewWithFiles(forwardproxy.Files{
 		Auth: c.auth, AllowList: c.allow, Evaluate: c.evaluate,
 	})
@@ -93,11 +99,6 @@ func run(ctx context.Context, c config) error {
 	if c.publicOnly {
 		proxy.RestrictToPublicIPs()
 	}
-	if c.reload > 0 && (c.auth != "" || c.allow != "") {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		go pollFiles(ctx, proxy, c.reload)
-	}
 	server := httpserver.New(c.listen, proxy.Handler())
 	admin := httpserver.New(c.admin, proxy.AdminHandler())
 	for _, s := range []*http.Server{server, admin} {
@@ -106,20 +107,17 @@ func run(ctx context.Context, c config) error {
 	}
 	// Shutdown does not close hijacked connections; close them explicitly.
 	server.RegisterOnShutdown(func() { _ = proxy.Close() })
-	return httpserver.Run(ctx, server, admin)
-}
-
-func pollFiles(ctx context.Context, proxy *forwardproxy.Proxy, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := proxy.Reload(); err != nil {
-				slog.Error("proxy reload failed, keeping previous access rules", "error", err)
-			}
-		}
+	if watcher == nil {
+		return httpserver.Run(ctx, server, admin)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- watcher.run(ctx, proxy.Reload)
+		cancel() // Don't keep serving stale credentials if the watch fails.
+	}()
+	err = httpserver.Run(ctx, server, admin)
+	cancel()
+	return errors.Join(err, <-done)
 }

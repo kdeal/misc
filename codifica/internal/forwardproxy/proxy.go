@@ -19,6 +19,7 @@ import (
 // Proxy accepts hostname destinations. Private addresses are allowed by default.
 // Keep both listeners private, even when using Basic authentication.
 type Proxy struct {
+	reloadMu                               sync.Mutex
 	requests, authFailures, reloadFailures atomic.Uint64
 	files                                  Files
 	policy                                 atomic.Pointer[policy]

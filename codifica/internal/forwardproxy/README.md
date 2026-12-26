@@ -39,7 +39,7 @@ Usernames are case-sensitive and must be unique. The first colon separates the
 username from the password. Both fields must contain a non-whitespace character.
 Spaces are significant and control characters are invalid. An unreadable or
 empty file, a blank or invalid line, or a duplicate username prevents startup.
-The proxy periodically reloads both access files.
+The proxy watches both access files by default.
 
 ```sh
 go run ./cmd/forwardproxy -auth-file "$HOME/.config/codifica/proxy-credentials"
@@ -80,16 +80,22 @@ Protect access to these logs and metrics.
 
 ## Rotating credentials and destinations
 
-By default the command reopens the configured files every 30 seconds. Set
-`-reload-interval 0` for startup-only loading. Mount Secret and ConfigMap
-directories without `subPath` so Kubernetes can update the files. Allow time
-for Kubernetes to project each volume. Separate volumes may update at different
-times. For changes that must arrive together, project both keys from one Secret
-in one volume. A generation change during the two reads rejects that update
-until the next poll. With separate volumes, stage access changes conservatively.
+The command watches the parent directories of the configured files using
+`fsnotify`. A write, replacement, removal or Kubernetes `..data` symlink swap
+triggers a reload of both files after 100 ms of quiet. There is no periodic
+read. Use `-watch=false` for startup-only loading on filesystems that do not
+deliver notifications. Mount directories without `subPath` so Kubernetes can
+update the files. Replace local files by atomic rename to avoid partial reads.
+
+Allow time for Kubernetes to project each volume. Separate volumes may update
+at different times. For related changes, project both keys from one Secret
+in one volume. If a generation changes during the read, the swap event
+triggers another reload. A lost watch stops the service so a supervisor can
+restart it. An event queue overflow triggers a fresh read.
 
 Each request uses one snapshot. A read or validation failure logs an error
-and keeps both previous files in effect, including previous passwords. An empty
+and keeps both previous files in effect, including previous passwords, until another change
+succeeds. An empty
 allow list is valid and denies all destinations in enforcement mode. Existing
 tunnels are unaffected. Library callers use `NewWithFiles(Files{Auth: path,
 AllowList: list})` and call `Reload()` to refresh the policy.
