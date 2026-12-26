@@ -3,8 +3,8 @@
 A Go service scaffold for an HTML website, a forward HTTP proxy with a separate
 admin listener, and reverse proxies for services such as GitHub, OpenAI, npm,
 and Cargo. The website, forward proxy, and ChatGPT subscription proxy have
-separate binaries; other service-specific reverse proxies are planned. Uses the
-standard library.
+separate binaries; other service-specific reverse proxies are planned. The proxy uses
+`fsnotify` for filesystem notifications.
 
 ## Run
 
@@ -44,8 +44,8 @@ applies to HTTP and CONNECT; unlisted destinations receive
 403. Every allow-list miss is logged. Add `-evaluate` to log misses without
 blocking unlisted hostnames. An empty file denies all destinations in enforcement
 mode, and an invalid or unreadable file prevents startup in either mode.
-The proxy reloads configured access files every 30 seconds by default. A failed
-reload keeps the last valid rules. Use `-reload-interval 0` to disable polling.
+The proxy watches configured access files for changes. A failed reload keeps
+the last valid rules. Use `-watch=false` for startup-only loading.
 Without the allow-list flag, all valid hostnames remain allowed. See the
 [forward proxy documentation](internal/forwardproxy/README.md) for file syntax.
 

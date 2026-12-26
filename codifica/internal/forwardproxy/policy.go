@@ -81,6 +81,8 @@ func checkGeneration(path string, before os.FileInfo) error {
 // Reload reopens both paths so Kubernetes volume symlink swaps are observed.
 // A failed read or validation leaves the entire previous policy in effect.
 func (p *Proxy) Reload() error {
+	p.reloadMu.Lock()
+	defer p.reloadMu.Unlock()
 	next, err := p.files.load()
 	if err != nil {
 		return err
