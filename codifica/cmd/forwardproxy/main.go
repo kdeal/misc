@@ -2,66 +2,115 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/kdeal/misc/codifica/internal/forwardproxy"
 	"github.com/kdeal/misc/codifica/internal/httpserver"
 )
 
-func main() {
-	allowList := flag.String("allow-list", "", "path to a file of allowed destinations (hostname:80,443 or hostname:*, one per line)")
-	evaluate := flag.Bool("evaluate", false, "log allow-list misses without blocking them (requires -allow-list)")
-	// Distinguish an omitted flag from an explicitly empty path.
-	var authFile *string
-	flag.Func("auth-file", "require proxy Basic auth using a file with one username:password pair per line", func(path string) error {
-		authFile = &path
-		return nil
+type config struct {
+	listen, admin, auth, allow string
+	evaluate, publicOnly       bool
+}
+
+func parseConfig(args []string) (config, error) {
+	var c config
+	f := flag.NewFlagSet("forwardproxy", flag.ContinueOnError)
+	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
+	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
+	f.StringVar(&c.allow, "allow-list", "", "allowed hostname:ports file")
+	f.StringVar(&c.auth, "auth-file", "", "Basic auth file with one username:password pair per line")
+	f.BoolVar(&c.evaluate, "evaluate", false, "log allow-list misses without blocking them")
+	f.BoolVar(&c.publicOnly, "public-only", false, "block private and special-use destination IPs at dial time")
+	if err := f.Parse(args); err != nil {
+		return c, err
+	}
+	if f.NArg() != 0 {
+		return c, errors.New("unexpected positional arguments")
+	}
+	var emptyPath bool
+	f.Visit(func(opt *flag.Flag) {
+		if opt.Value.String() == "" {
+			emptyPath = true
+		}
 	})
-	flag.Parse()
-	if *evaluate && *allowList == "" {
-		slog.Error("-evaluate requires -allow-list")
+	if emptyPath {
+		return c, errors.New("explicitly supplied flags must not be empty")
+	}
+	if c.evaluate && c.allow == "" {
+		return c, errors.New("-evaluate requires -allow-list")
+	}
+	host, _, err := net.SplitHostPort(c.listen)
+	if err != nil {
+		return c, err
+	}
+	// Only a literal loopback address can safely opt out without a DNS lookup.
+	addr, err := netip.ParseAddr(host)
+	if c.auth == "" && (err != nil || !addr.IsLoopback()) {
+		return c, errors.New("-auth-file is required unless -listen uses a loopback IP")
+	}
+	return c, nil
+}
+
+func main() {
+	c, err := parseConfig(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err == nil {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err = run(ctx, c)
+		stop()
+	}
+	if err != nil {
+		slog.Error("forward proxy stopped", "error", err)
 		os.Exit(1)
 	}
+}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+func run(ctx context.Context, c config) error {
 	var proxy *forwardproxy.Proxy
-	if *allowList != "" {
-		var err error
+	if c.allow != "" {
 		var options []forwardproxy.AllowListOption
-		if *evaluate {
+		if c.evaluate {
 			options = append(options, forwardproxy.WithEvaluateAllowList())
 		}
-		proxy, err = forwardproxy.NewWithAllowListFile(*allowList, options...)
+		var err error
+		proxy, err = forwardproxy.NewWithAllowListFile(c.allow, options...)
 		if err != nil {
-			slog.Error("load allow list", "error", err)
-			os.Exit(1)
+			return err
 		}
 	} else {
 		proxy = forwardproxy.New()
 	}
+	defer proxy.Close()
+	if c.publicOnly {
+		proxy.RestrictToPublicIPs()
+	}
 	handler := proxy.Handler()
-	if authFile != nil {
+	if c.auth != "" {
 		var err error
-		handler, err = proxy.HandlerWithBasicAuthFile(*authFile)
+		handler, err = proxy.HandlerWithBasicAuthFile(c.auth)
 		if err != nil {
-			slog.Error("load proxy credentials", "error", err)
-			os.Exit(1)
+			return err
 		}
 	}
-	server := httpserver.New("127.0.0.1:8081", handler)
-	admin := httpserver.New("127.0.0.1:8082", proxy.AdminHandler())
+	server := httpserver.New(c.listen, handler)
+	admin := httpserver.New(c.admin, proxy.AdminHandler())
+	for _, s := range []*http.Server{server, admin} {
+		s.ReadHeaderTimeout = 10 * time.Second
+		s.IdleTimeout = 90 * time.Second
+	}
 	// Shutdown does not close hijacked connections; close them explicitly.
 	server.RegisterOnShutdown(func() { _ = proxy.Close() })
-	err := httpserver.Run(ctx, server, admin)
-	_ = proxy.Close()
-	if err != nil {
-		slog.Error("service stopped", "error", err)
-		os.Exit(1)
-	}
+	return httpserver.Run(ctx, server, admin)
 }

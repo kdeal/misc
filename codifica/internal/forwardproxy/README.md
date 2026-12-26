@@ -7,9 +7,22 @@ and close tunnels: `http.Server.Shutdown` does not close hijacked connections.
 
 Only hostname destinations are allowed; literal IPv4 and IPv6 addresses are
 rejected with 403. CONNECT requires an explicit port. Hostnames resolving to
-loopback, private, or other IPs are intentionally allowed. This is not an SSRF
-protection boundary. Outbound connections ignore environment proxy settings.
+loopback or private IPs are allowed by default. Outbound connections ignore environment proxy settings.
 Keep both listeners private. HTTP upgrades are unsupported. Use CONNECT for tunnels.
+
+## Shared deployments
+
+Use `-listen :8081 -admin-listen :8082 -auth-file /auth/users -public-only` on a
+protected network. Defaults are `127.0.0.1:8081` and `127.0.0.1:8082`. Only a
+literal loopback proxy address can omit `-auth-file`. Restrict admin access
+separately. Both servers limit header reads to 10 seconds and idle keep-alive
+connections to 90 seconds. These limits do not cap a CONNECT tunnel's lifetime.
+
+`-public-only` checks each resolved address immediately before connecting for
+HTTP and CONNECT. It blocks loopback, private, link-local, shared, multicast
+and selected special-use networks including IPv4-mapped equivalents, even
+under `-evaluate`. Use an enforcing allow list and network egress policy as
+well. This check cannot identify internal services using public IP space.
 
 ## Authentication
 
