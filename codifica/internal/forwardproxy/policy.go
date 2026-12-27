@@ -98,6 +98,8 @@ func checkGeneration(path string, before os.FileInfo) error {
 }
 
 // Reload reopens both paths so Kubernetes volume symlink swaps are observed.
+// Concurrent reloads serialize from reading the previous counters through
+// publishing the new policy. Requests continue using the current snapshot.
 // A failed read or validation leaves the entire previous policy in effect.
 func (p *Proxy) Reload() error {
 	p.reloadMu.Lock()

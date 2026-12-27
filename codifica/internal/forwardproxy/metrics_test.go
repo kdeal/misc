@@ -3,11 +3,13 @@ package forwardproxy
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -19,6 +21,53 @@ func scrape(t *testing.T, p *Proxy) string {
 		t.Fatalf("unexpected metrics response %d %v", w.Code, w.Header())
 	}
 	return w.Body.String()
+}
+
+func TestConcurrentReloadPreservesNewUserCount(t *testing.T) {
+	path := authFile(t, "alice:old")
+	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := os.WriteFile(path, []byte("bob:new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Every caller reloads the new account and immediately uses it. Later
+	// publications must retain requests counted against earlier snapshots.
+	handler := p.Handler()
+	request := func(pair string) int {
+		r := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+		r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(pair)))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	const callers = 16
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			<-start
+			if err := p.Reload(); err != nil {
+				t.Error(err)
+				return
+			}
+			if got := request("bob:new"); got != http.StatusForbidden {
+				t.Errorf("expected allow-list denial after authentication, got %d", got)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if got := request("alice:old"); got != http.StatusProxyAuthRequired {
+		t.Errorf("revoked credentials returned %d", got)
+	}
+	want := fmt.Sprintf("codifica_proxy_user_requests_total{user=\"bob\"} %d\n", callers)
+	if metrics := scrape(t, p); !strings.Contains(metrics, want) {
+		t.Errorf("missing %q in metrics:\n%s", want, metrics)
+	}
 }
 
 func TestUserMetricsAndLogging(t *testing.T) {
