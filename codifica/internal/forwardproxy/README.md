@@ -112,19 +112,27 @@ go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.jso
 ```
 
 With `-auth-file`, the JSON keys are usernames. Each user has a map of
-domains to ports. In this example both users can reach `example.com` on
+domains to port rules. In this example both users can reach `example.com` on
 port 443. Only `alice` can reach it on port 80. Only `bob` can reach
 `api.example.com`, on any port.
 
 ```json
 {
-  "alice": {"example.com": [80, 443]},
-  "bob": {"example.com": [443], "api.example.com": "*"}
+  "alice": {
+    "example.com": {"ports": [80, 443]}
+  },
+  "bob": {
+    "example.com": {"ports": [443]},
+    "api.example.com": {"all": true}
+  }
 }
 ```
 
-- Use an array of integers from 1 to 65535 or the string `"*"` for all ports.
-  An empty array allows no ports. HTTP defaults to port 80. CONNECT requires
+- Each domain requires exactly one field. Use `{"ports": [443]}` for selected
+  ports or `{"all": true}` for every port. Combining `all` and `ports` is invalid,
+  even if the list is empty. Unknown fields and `"all": false` are invalid.
+- Ports must be integers from 1 to 65535. An empty `ports` array allows no
+  ports. HTTP defaults to port 80. CONNECT requires
   an explicit port. Request ports match numerically, including leading zeros.
 - Domain matching ignores case and a trailing dot. List subdomains separately.
   URLs, wildcard domains, IP literals and duplicate domains within a user’s
@@ -134,8 +142,8 @@ port 443. Only `alice` can reach it on port 80. Only `bob` can reach
   can revoke credentials independently of allow-list updates. Remove stale
   rules before reusing a username.
 
-Without `-auth-file`, map each domain directly to ports, for example
-`{"example.com": [80, 443], "api.example.com": "*"}`.
+Without `-auth-file`, omit the username level, for example
+`{"example.com": {"ports": [80, 443]}, "api.example.com": {"all": true}}`.
 
 Use `{}` to deny all destinations in either mode. Missing permissions yield
 403 in enforcement mode. Omitting `-allow-list` allows all valid hostnames.

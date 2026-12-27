@@ -89,7 +89,7 @@ func parseDomains(data []byte) (map[string]allowedPorts, error) {
 	return rules, nil
 }
 
-// Reject duplicate domains and usernames instead of silently replacing a rule.
+// Reject duplicate keys at every level instead of silently replacing a rule.
 // UnmarshalJSON receives one syntactically valid JSON value.
 type ruleObject map[string]json.RawMessage
 
@@ -118,13 +118,22 @@ func (o *ruleObject) UnmarshalJSON(data []byte) error {
 }
 
 func parsePorts(raw json.RawMessage) (allowedPorts, error) {
-	var wildcard string
-	if raw[0] == '"' && json.Unmarshal(raw, &wildcard) == nil && wildcard == "*" {
+	var rule ruleObject
+	if err := json.Unmarshal(raw, &rule); err != nil {
+		return allowedPorts{}, err
+	}
+	if len(rule) != 1 || (rule["ports"] == nil && rule["all"] == nil) {
+		return allowedPorts{}, errors.New(`expected exactly one of "ports" or "all"`)
+	}
+	if all, ok := rule["all"]; ok {
+		if string(all) != "true" {
+			return allowedPorts{}, errors.New(`"all" must be true`)
+		}
 		return allowedPorts{all: true}, nil
 	}
 	var numbers []uint16
-	if err := json.Unmarshal(raw, &numbers); err != nil || numbers == nil {
-		return allowedPorts{}, errors.New(`expected an array of ports (1–65535) or "*"`)
+	if err := json.Unmarshal(rule["ports"], &numbers); err != nil || numbers == nil {
+		return allowedPorts{}, errors.New(`"ports" must be an array of integers from 1 to 65535`)
 	}
 	ports := make(map[uint16]bool, len(numbers))
 	for _, n := range numbers {

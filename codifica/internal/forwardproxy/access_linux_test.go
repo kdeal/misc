@@ -17,7 +17,7 @@ func TestAccessFilesRejectFIFO(t *testing.T) {
 			contents := "alice:secret"
 			if field == "destinations" {
 				files = Files{AllowList: path}
-				contents = `{"example.com":[443]}`
+				contents = `{"example.com":{"ports":[443]}}`
 			}
 			if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 				t.Fatal(err)

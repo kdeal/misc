@@ -37,18 +37,24 @@ This flag is required unless the proxy binds to a literal loopback IP. The admin
 check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 
 To restrict destinations, pass `-allow-list ./allowed-hosts.json`. With
-`-auth-file`, list each username once. For each domain, give that user an
-array of ports or `"*"` to allow all ports.
+`-auth-file`, list each username once. Each domain requires exactly one
+field, either `ports` with an array of port numbers or `all` set to `true`.
+Combining both fields is invalid.
 
 ```json
 {
-  "alice": {"example.com": [80, 443]},
-  "bob": {"example.com": [443], "api.example.com": "*"}
+  "alice": {
+    "example.com": {"ports": [80, 443]}
+  },
+  "bob": {
+    "example.com": {"ports": [443]},
+    "api.example.com": {"all": true}
+  }
 }
 ```
 
-Without authentication, map domains directly to ports, as in
-`{"example.com": [443]}`. In either mode, `{}` denies all destinations.
+Without authentication, omit the username level, as in
+`{"example.com": {"ports": [443]}}`. In either mode, `{}` denies all destinations.
 HTTP and CONNECT requests without a matching rule receive 403. Add `-evaluate`
 to log misses without blocking them. Invalid JSON or rules prevent startup.
 The proxy watches configured access files for changes. A failed reload keeps
