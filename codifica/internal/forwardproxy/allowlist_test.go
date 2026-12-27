@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 
 func allowListFile(t *testing.T, contents string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "allow-list.txt")
+	path := filepath.Join(t.TempDir(), "allow-list.json")
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -27,8 +28,12 @@ func allowListFile(t *testing.T, contents string) string {
 func TestUserAllowList(t *testing.T) {
 	p, err := NewWithFiles(Files{
 		Auth: authFile(t, "alice:a\nbob:b\nAlice:c\n#team member:d"),
-		AllowList: allowListFile(t, "# destinations\r\n [alice] EXAMPLE.com.:080,443\r\n"+
-			"[alice] private.test:*\n[bob] example.com:443\n[bob] other.test:*\n[#team member]\tstaff.test:80"),
+		AllowList: allowListFile(t, `{
+			"EXAMPLE.com.": {"alice": [80, 443], "bob": [443]},
+			"private.test": {"alice": "*", "bob": []},
+			"other.test": {"bob": "*"},
+			"staff.test": {"#team member": [80]}
+		}`),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,21 +72,22 @@ func TestUserAllowList(t *testing.T) {
 	}
 }
 
-func TestInvalidUserAllowList(t *testing.T) {
-	auth := authFile(t, "alice:a")
-	for _, entry := range []string{
-		"example.com:443", "[] example.com:443", "[ ] example.com:443",
-		"[alice example.com:443", "[alice]example.com:443", "[alice]",
-		"[alice:a] example.com:443", "[a\tb] example.com:443", "[\xff] example.com:443",
-		"[alice] example.com", "[alice] example.com:0", "[alice] 127.0.0.1:80",
+func TestInvalidJSONAllowList(t *testing.T) {
+	for _, contents := range []string{
+		"", "# deny all", "example.com:443", "[alice] example.com:443", "null",
+		`["example.com:443"]`, `{} {}`, `{} trailing`, `{"example.com":{`,
+		`{"example.com":{}, "EXAMPLE.com.":{}}`, `{"example.com":{}, "example.com":{}}`,
+		`{"a.test":{"alice":[80],"ali\u0063e":[443]}}`, `{"a.test":{"":[80]}}`,
+		`{"a.test":{" ":[80]}}`, `{"a.test":{"alice:a":[]}}`, `{"a.test":{"a\tb":[]}}`,
+		"{\"a.test\":{\"\xff\":[]}}", `{"a.test":null}`, `{"a.test":[80]}`, `{"a.test":"*"}`,
+		`{"a.test":{"alice":null}}`, `{"a.test":{"alice":[80,"*"]}}`,
 	} {
-		list := allowListFile(t, "[alice] valid.test:443\n"+entry)
-		if _, err := NewWithFiles(Files{Auth: auth, AllowList: list}); err == nil || !strings.Contains(err.Error(), "line 2") {
-			t.Errorf("expected line 2 error for %q, got %v", entry, err)
+		if _, err := parseAllowList([]byte(contents), true); err == nil {
+			t.Errorf("accepted invalid authenticated allow list %q", contents)
 		}
 	}
-	if _, err := NewWithFiles(Files{AllowList: allowListFile(t, "[alice] example.com:443")}); err == nil {
-		t.Error("accepted a user rule without authentication")
+	if _, err := parseAllowList([]byte(`{"a.test":{"alice":[80]}}`), false); err == nil {
+		t.Error("accepted user rules without authentication")
 	}
 }
 
@@ -96,6 +102,9 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target := strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1)
+	port := upstream.Listener.Addr().(*net.TCPAddr).Port
+	match := fmt.Sprintf(`{"localhost":[%d]}`, port)
+	listMatch := fmt.Sprintf(`{"localhost":[%d,1]}`, port)
 
 	for _, tc := range []struct {
 		name     string
@@ -103,19 +112,19 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 		evaluate bool
 		wantLog  bool
 	}{
-		{"enforce miss", "example.com:*", false, true},
-		{"evaluate miss", "example.com:*", true, true},
-		{"enforce match", "localhost:*", false, false},
-		{"evaluate match", "localhost:*", true, false},
-		{"evaluate empty", "", true, true},
-		{"enforce port match", strings.TrimPrefix(target, "http://"), false, false},
-		{"evaluate port match", strings.TrimPrefix(target, "http://"), true, false},
-		{"enforce port miss", "localhost:1", false, true},
-		{"evaluate port miss", "localhost:1", true, true},
-		{"enforce port list match", strings.TrimPrefix(target, "http://") + ",1", false, false},
-		{"evaluate port list match", strings.TrimPrefix(target, "http://") + ",1", true, false},
-		{"enforce port list miss", "localhost:1,2", false, true},
-		{"evaluate port list miss", "localhost:1,2", true, true},
+		{"enforce miss", `{"example.com":"*"}`, false, true},
+		{"evaluate miss", `{"example.com":"*"}`, true, true},
+		{"enforce match", `{"localhost":"*"}`, false, false},
+		{"evaluate match", `{"localhost":"*"}`, true, false},
+		{"evaluate empty", "{}", true, true},
+		{"enforce port match", match, false, false},
+		{"evaluate port match", match, true, false},
+		{"enforce port miss", `{"localhost":[1]}`, false, true},
+		{"evaluate port miss", `{"localhost":[1]}`, true, true},
+		{"enforce port list match", listMatch, false, false},
+		{"evaluate port list match", listMatch, true, false},
+		{"enforce port list miss", `{"localhost":[1,2]}`, false, true},
+		{"evaluate port list miss", `{"localhost":[1,2]}`, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := NewWithFiles(Files{AllowList: allowListFile(t, tc.list), Evaluate: tc.evaluate})
@@ -172,7 +181,7 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 }
 
 func TestAllowListFile(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "# destinations\r\n\r\n EXAMPLE.com.:* \r\nexample.com:*\nlocalhost:*\n")})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"EXAMPLE.com.":"*", "localhost":"*"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,24 +190,24 @@ func TestAllowListFile(t *testing.T) {
 		t.Fatalf("expected two unique hosts, got %v", p.policy.Load().allowList)
 	}
 	for _, host := range []string{"example.com", "EXAMPLE.COM", "Example.Com."} {
-		if _, ok := p.policy.Load().allowList[allowListKey("", host, "*")]; !ok {
+		if !p.policy.Load().allowsDestination("", host, "80") {
 			t.Errorf("host %q not matched", host)
 		}
 	}
 }
 
 func TestInvalidAllowListFile(t *testing.T) {
-	for _, host := range []string{"example.com", "example.com:80,", "example.com:,443", "example.com:80,,443", "example.com:*,443", "example.com:80,*", "example.com:80,65536", "example.com:80,https", "example.com:80, 443", "127.0.0.1", "::1", "*.example.com:*", "https://example.com", "example.com:", "example.com:0", "example.com:65536", "example.com:https", "example.com:443:80", "127.0.0.1:80", "[::1]:443", "bad host", "bad..test", "example.com # comment", strings.Repeat("a", 70000)} {
-		t.Run(host[:min(len(host), 40)], func(t *testing.T) {
-			p, err := NewWithFiles(Files{AllowList: allowListFile(t, "example.com:80\n"+host+"\n")})
-			if err == nil {
-				p.Close()
-				t.Fatal("invalid allow list accepted")
-			}
-			if p != nil {
-				t.Fatal("proxy returned on error")
-			}
-		})
+	for _, host := range []string{"", "127.0.0.1", "::1", "*.example.com", "https://example.com", "example.com:443", "bad host", "bad..test", "example.com # comment", strings.Repeat("a", 70000)} {
+		data := fmt.Sprintf(`{"valid.test":[80],%q:"*"}`, host)
+		if _, err := parseAllowList([]byte(data), false); err == nil {
+			t.Errorf("accepted invalid domain %.40q", host)
+		}
+	}
+	for _, ports := range []string{`null`, `[null]`, `80`, `"80"`, `["*"]`, `[80,"443"]`, `[80,0]`, `[-1]`, `[65536]`, `[1.5]`, `["https"]`, `{}`} {
+		data := fmt.Sprintf(`{"example.com":%s}`, ports)
+		if _, err := parseAllowList([]byte(data), false); err == nil {
+			t.Errorf("accepted invalid ports %s", ports)
+		}
 	}
 	if _, err := NewWithFiles(Files{AllowList: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("missing file accepted")
@@ -206,7 +215,7 @@ func TestInvalidAllowListFile(t *testing.T) {
 }
 
 func TestAllowListPorts(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "EXAMPLE.com.:00080,443,443\nexample.com:8081\nother.test:*\n")})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"EXAMPLE.com.":[80,443,443,8081], "other.test":"*"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +252,7 @@ func TestAllowListPorts(t *testing.T) {
 }
 
 func TestAllowListRejectsDestinations(t *testing.T) {
-	for _, contents := range []string{"example.com:*\n", "# deny all\n"} {
+	for _, contents := range []string{`{"example.com":"*"}`, "{}"} {
 		p, err := NewWithFiles(Files{AllowList: allowListFile(t, contents)})
 		if err != nil {
 			t.Fatal(err)

@@ -31,7 +31,7 @@ func parseConfig(args []string) (config, error) {
 	f.BoolVar(&c.watch, "watch", true, "watch credentials and destination files for changes")
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
-	f.StringVar(&c.allow, "allow-list", "", "destination file with [username] hostname:ports per line (omit [username] without -auth-file)")
+	f.StringVar(&c.allow, "allow-list", "", "JSON file mapping domains to per-user ports (directly to ports without -auth-file)")
 	f.StringVar(&c.auth, "auth-file", "", "Basic auth file with one username:password pair per line")
 	f.BoolVar(&c.evaluate, "evaluate", false, "log allow-list misses without blocking them")
 	f.BoolVar(&c.publicOnly, "public-only", false, "block private and special-use destination IPs at dial time")

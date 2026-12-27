@@ -63,7 +63,7 @@ func TestHTTPForwarding(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer upstream.Close()
-	p, err := NewWithFiles(Files{Auth: authFile(t, "alice:pass:word\r\n"), AllowList: allowListFile(t, "[alice] LOCALHOST.:*\n")})
+	p, err := NewWithFiles(Files{Auth: authFile(t, "alice:pass:word\r\n"), AllowList: allowListFile(t, `{"LOCALHOST.":{"alice":"*"}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestHTTPSConnect(t *testing.T) {
 		_, _ = io.WriteString(w, "secure response")
 	}))
 	defer upstream.Close()
-	p, err := NewWithFiles(Files{Auth: authFile(t, "alice:pass:word\r\n"), AllowList: allowListFile(t, "[alice] LOCALHOST.:*\n")})
+	p, err := NewWithFiles(Files{Auth: authFile(t, "alice:pass:word\r\n"), AllowList: allowListFile(t, `{"LOCALHOST.":{"alice":"*"}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
