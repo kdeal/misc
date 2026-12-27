@@ -39,7 +39,7 @@ Usernames are case-sensitive and must be unique. The first colon separates the
 username from the password. Both fields must contain a non-whitespace character.
 Spaces are significant and control characters are invalid. An unreadable or
 empty file, a blank or invalid line, or a duplicate username prevents startup.
-Restart the proxy after editing the file to apply changes.
+The proxy watches both access files by default.
 
 ```sh
 go run ./cmd/forwardproxy -auth-file "$HOME/.config/codifica/proxy-credentials"
@@ -61,7 +61,31 @@ The separate admin listener serves `GET /healthz` without credentials.
 
 The listeners have no TLS. Basic credentials travel unencrypted to the proxy,
 even when CONNECT establishes an HTTPS tunnel. Use only a trusted connection.
-Library callers can use `p.HandlerWithBasicAuthFile(path)` in place of `p.Handler()`.
+
+## Rotating credentials and destinations
+
+Both access files must be regular files. Symlinks to regular files are
+supported. The Linux command uses inotify to watch ordinary symlinks and
+their targets. It rebuilds the watches before each reload, including after
+a queue overflow, so switching a link also changes which target it tracks.
+A lost watch or a failure to reestablish coverage stops the proxy for restart.
+
+A write, replacement, removal or Kubernetes `..data` swap triggers a reload
+after 100 ms of quiet. Continuous edits can delay it for up to one second
+from the first event. Replace files by atomic rename to avoid partial reads.
+There is no periodic read. Use `-watch=false` for startup-only loading.
+
+Mount directories without `subPath`. The watcher tracks the projection root
+even for nested keys. Allow time for Kubernetes to project each volume.
+Separate volumes may update at different times. For related changes, project
+both keys from one Secret in one volume. If a generation changes during the
+read, the swap event triggers another reload.
+
+Each request uses one snapshot. A read or validation failure logs an error
+and keeps both previous files in effect, including previous passwords, until
+another change succeeds. An empty allow list is valid and denies all
+destinations in enforcement mode. Existing tunnels are unaffected. Library callers use `NewWithFiles(Files{Auth: path,
+AllowList: list})` and call `Reload()` to refresh the policy.
 
 ## Destination allow list
 
@@ -75,7 +99,7 @@ example.com:80,443
 api.example.com:*
 ```
 
-The file is loaded once at startup. Each line must contain `hostname:ports`;
+Each line must contain `hostname:ports`;
 surrounding whitespace, blank lines, and full-line `#` comments are accepted.
 Matching ignores hostname case and a trailing dot. Specify one numeric port or a
 comma-separated list of numeric ports (1–65535), such as `example.com:80,443`.
@@ -100,6 +124,3 @@ go run ./cmd/forwardproxy -allow-list ./allowed-hosts.txt -evaluate
 
 `-evaluate` requires `-allow-list`. It allows unlisted hostnames through but still
 rejects IP literals and invalid hostnames. File validation still applies.
-
-Library callers can use `NewWithAllowListFile(path)` instead of `New()`, adding
-`WithEvaluateAllowList()` to enable evaluation mode.

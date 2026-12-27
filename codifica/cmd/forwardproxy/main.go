@@ -1,3 +1,5 @@
+//go:build linux
+
 package main
 
 import (
@@ -18,6 +20,7 @@ import (
 )
 
 type config struct {
+	watch                      bool
 	listen, admin, auth, allow string
 	evaluate, publicOnly       bool
 }
@@ -25,6 +28,7 @@ type config struct {
 func parseConfig(args []string) (config, error) {
 	var c config
 	f := flag.NewFlagSet("forwardproxy", flag.ContinueOnError)
+	f.BoolVar(&c.watch, "watch", true, "watch credentials and destination files for changes")
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
 	f.StringVar(&c.allow, "allow-list", "", "allowed hostname:ports file")
@@ -78,33 +82,26 @@ func main() {
 }
 
 func run(ctx context.Context, c config) error {
-	var proxy *forwardproxy.Proxy
-	if c.allow != "" {
-		var options []forwardproxy.AllowListOption
-		if c.evaluate {
-			options = append(options, forwardproxy.WithEvaluateAllowList())
-		}
+	var watcher *fileWatcher
+	if c.watch && (c.auth != "" || c.allow != "") {
 		var err error
-		proxy, err = forwardproxy.NewWithAllowListFile(c.allow, options...)
+		watcher, err = watchFiles(c.auth, c.allow)
 		if err != nil {
 			return err
 		}
-	} else {
-		proxy = forwardproxy.New()
+		defer watcher.Close()
+	}
+	proxy, err := forwardproxy.NewWithFiles(forwardproxy.Files{
+		Auth: c.auth, AllowList: c.allow, Evaluate: c.evaluate,
+	})
+	if err != nil {
+		return err
 	}
 	defer proxy.Close()
 	if c.publicOnly {
 		proxy.RestrictToPublicIPs()
 	}
-	handler := proxy.Handler()
-	if c.auth != "" {
-		var err error
-		handler, err = proxy.HandlerWithBasicAuthFile(c.auth)
-		if err != nil {
-			return err
-		}
-	}
-	server := httpserver.New(c.listen, handler)
+	server := httpserver.New(c.listen, proxy.Handler())
 	admin := httpserver.New(c.admin, proxy.AdminHandler())
 	for _, s := range []*http.Server{server, admin} {
 		s.ReadHeaderTimeout = 10 * time.Second
@@ -112,5 +109,22 @@ func run(ctx context.Context, c config) error {
 	}
 	// Shutdown does not close hijacked connections; close them explicitly.
 	server.RegisterOnShutdown(func() { _ = proxy.Close() })
-	return httpserver.Run(ctx, server, admin)
+	if watcher == nil {
+		return httpserver.Run(ctx, server, admin)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- watcher.run(ctx, proxy.Reload)
+		cancel() // Don't keep serving stale credentials if the watch fails.
+	}()
+	err = httpserver.Run(ctx, server, admin)
+	cancel()
+	select {
+	case watchErr := <-done:
+		return errors.Join(err, watchErr)
+	case <-time.After(5 * time.Second):
+		return errors.Join(err, errors.New("timed out stopping access file watcher"))
+	}
 }
