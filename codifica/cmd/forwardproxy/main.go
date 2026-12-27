@@ -121,5 +121,10 @@ func run(ctx context.Context, c config) error {
 	}()
 	err = httpserver.Run(ctx, server, admin)
 	cancel()
-	return errors.Join(err, <-done)
+	select {
+	case watchErr := <-done:
+		return errors.Join(err, watchErr)
+	case <-time.After(5 * time.Second):
+		return errors.Join(err, errors.New("timed out stopping access file watcher"))
+	}
 }

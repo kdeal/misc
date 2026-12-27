@@ -4,7 +4,27 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
+
+// Open nonblocking before checking the descriptor, so a FIFO swapped in at
+// startup or during rotation cannot stall the proxy waiting for a writer.
+func openAccessFile(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s: expected a regular file", path)
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
 
 // Files selects the access controls applied together to each request.
 // An omitted path disables that control. An empty allow list denies everything.

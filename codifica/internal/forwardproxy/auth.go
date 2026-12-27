@@ -7,8 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-
-	"os"
+	"io"
 	"strings"
 	"sync/atomic"
 	"unicode"
@@ -21,7 +20,12 @@ type account struct {
 }
 
 func loadProxyUsers(path string, previous map[string]account) (map[string]account, error) {
-	data, err := os.ReadFile(path)
+	file, err := openAccessFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, err
 	}

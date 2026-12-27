@@ -4,13 +4,12 @@ import (
 	"bufio"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 )
 
 func loadAllowList(path string) (map[string]struct{}, error) {
-	file, err := os.Open(path)
+	file, err := openAccessFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("open allow list: %w", err)
 	}
