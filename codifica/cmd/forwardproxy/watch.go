@@ -18,6 +18,7 @@ import (
 
 type fileWatcher struct {
 	*os.File
+	paths   []string
 	targets map[int32]map[string]bool // watch descriptor -> basenames
 }
 
@@ -32,41 +33,70 @@ func watchFiles(paths ...string) (*fileWatcher, error) {
 	}
 	w := &fileWatcher{
 		File:    os.NewFile(uintptr(fd), "inotify"),
+		paths:   paths,
 		targets: make(map[int32]map[string]bool),
 	}
-	const mask = unix.IN_ONLYDIR | unix.IN_MOVE_SELF | unix.IN_DELETE_SELF |
-		unix.IN_CREATE | unix.IN_CLOSE_WRITE | unix.IN_MODIFY | unix.IN_ATTRIB |
-		unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO
 	for _, path := range paths {
-		if path == "" {
-			continue
+		if path != "" {
+			if err := w.addPath(fd, path); err != nil {
+				w.Close()
+				return nil, err
+			}
 		}
-		path = watchEntry(path)
-		dir := filepath.Dir(path)
-		wd, err := unix.InotifyAddWatch(fd, dir, mask)
-		if err != nil {
-			w.Close()
-			return nil, fmt.Errorf("watch %s: %w", dir, err)
-		}
-		// Adding the same directory twice returns the same descriptor.
-		if w.targets[int32(wd)] == nil {
-			w.targets[int32(wd)] = map[string]bool{"..data": true}
-		}
-		w.targets[int32(wd)][filepath.Base(path)] = true
 	}
 	return w, nil
 }
 
-// Kubernetes projects nested keys through a top-level directory symlink
-// such as access -> ..data/access. Watch its stable parent, since the
-// directory behind the link is discarded on every volume update.
+// Register each link before following it, so a concurrent retarget queues
+// another refresh. Watch the final parent even if the file is missing.
+func (w *fileWatcher) addPath(fd int, path string) error {
+	const mask = unix.IN_ONLYDIR | unix.IN_MOVE_SELF | unix.IN_DELETE_SELF |
+		unix.IN_CREATE | unix.IN_CLOSE_WRITE | unix.IN_MODIFY | unix.IN_ATTRIB |
+		unix.IN_DELETE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO
+	for range 41 { // Linux permits up to 40 symlink traversals.
+		path = filepath.Clean(path)
+		entry := watchEntry(path)
+		dir, base := filepath.Dir(entry), filepath.Base(entry)
+		wd, err := unix.InotifyAddWatch(fd, dir, mask)
+		if err != nil {
+			return fmt.Errorf("watch %s: %w", dir, err)
+		}
+		if w.targets[int32(wd)] == nil {
+			w.targets[int32(wd)] = map[string]bool{"..data": true}
+		}
+		w.targets[int32(wd)][base] = true
+
+		dest, err := os.Readlink(entry)
+		if errors.Is(err, unix.EINVAL) || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Kubernetes discards generation directories after swapping ..data.
+		// Watch the stable projection root, never the generation itself.
+		if dest == filepath.Join("..data", base) {
+			return nil
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(dir, dest)
+		}
+		path = filepath.Join(dest, path[len(entry):])
+	}
+	return fmt.Errorf("watch %s: %w", path, unix.ELOOP)
+}
+
+// Start with the outermost symlink or missing component. A nested projected
+// key such as access/users may have access -> ..data/access.
 func watchEntry(path string) string {
+	entry := path
 	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		if dest, err := os.Readlink(dir); err == nil && dest == filepath.Join("..data", filepath.Base(dir)) {
-			return dir
+		info, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) || (err == nil && info.Mode()&os.ModeSymlink != 0) {
+			entry = dir
 		}
 	}
-	return path
+	return entry
 }
 
 // A read can contain several events, each followed by a padded filename.
@@ -89,7 +119,7 @@ func (w *fileWatcher) changed(buf []byte) (bool, error) {
 		case event.Mask&lostWatch != 0:
 			return false, errors.New("lost access directory watch")
 		case event.Mask&unix.IN_Q_OVERFLOW != 0:
-			slog.Warn("inotify queue overflow, reloading access files")
+			slog.Warn("inotify queue overflow, rebuilding access file watches")
 			changed = true
 		case w.targets[event.Wd][string(name)]:
 			changed = true
@@ -99,13 +129,33 @@ func (w *fileWatcher) changed(buf []byte) (bool, error) {
 }
 
 func (w *fileWatcher) run(ctx context.Context, reload func() error) error {
+	defer func() { w.Close() }()
+	for {
+		if err := w.wait(ctx); err != nil || ctx.Err() != nil {
+			return err
+		}
+		// Re-establish coverage before reading. Links may have moved to new
+		// directories, and an overflow can hide a directory replacement.
+		next, err := watchFiles(w.paths...)
+		if err != nil {
+			return err
+		}
+		w.Close()
+		w = next
+		if err := reload(); err != nil {
+			slog.Error("proxy reload failed, keeping previous access rules", "error", err)
+		}
+	}
+}
+
+func (w *fileWatcher) wait(ctx context.Context) error {
 	// The nonblocking descriptor participates in Go's network poller. Closing
 	// it interrupts an idle read without a periodic wakeup or a helper pipe.
 	stop := context.AfterFunc(ctx, func() { w.Close() })
 	defer stop()
 
 	var buf [16 * 1024]byte
-	var deadline time.Time
+	var deadline, limit time.Time
 	for {
 		if err := w.SetReadDeadline(deadline); err != nil {
 			if ctx.Err() != nil {
@@ -118,11 +168,7 @@ func (w *fileWatcher) run(ctx context.Context, reload func() error) error {
 			return nil
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			deadline = time.Time{}
-			if err := reload(); err != nil {
-				slog.Error("proxy reload failed, keeping previous access rules", "error", err)
-			}
-			continue
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("read inotify events: %w", err)
@@ -133,7 +179,14 @@ func (w *fileWatcher) run(ctx context.Context, reload func() error) error {
 		}
 		if changed {
 			// Coalesce bursts. Unrelated events never postpone a pending reload.
-			deadline = time.Now().Add(100 * time.Millisecond)
+			now := time.Now()
+			if limit.IsZero() {
+				limit = now.Add(time.Second)
+			}
+			deadline = now.Add(100 * time.Millisecond)
+			if deadline.After(limit) {
+				deadline = limit
+			}
 		}
 	}
 }

@@ -196,3 +196,121 @@ func TestDirectoryWatchLost(t *testing.T) {
 		t.Fatal("expected a lost watch error")
 	}
 }
+
+// Start a real watch loop and return a barrier for each completed refresh.
+func observeReloads(t *testing.T, w *fileWatcher) <-chan struct{} {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	reloads := make(chan struct{}, 1)
+	go func() {
+		done <- w.run(ctx, func() error {
+			select {
+			case reloads <- struct{}{}:
+			case <-ctx.Done():
+			}
+			return nil
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("watcher did not exit")
+		}
+	})
+	return reloads
+}
+
+func expectReload(t *testing.T, reloads <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-reloads:
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing reload")
+	}
+}
+
+func TestOrdinarySymlinkRotation(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"config", "first", "second"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, "config", "users")
+	old := filepath.Join(root, "first", "users")
+	next := filepath.Join(root, "second", "users")
+	writeFile(t, old, "alice:one")
+	writeFile(t, next, "bob:two")
+	if err := os.Symlink("../first/users", link); err != nil {
+		t.Fatal(err)
+	}
+	w, err := watchFiles(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloads := observeReloads(t, w)
+	writeFile(t, link, "alice:rotated")
+	expectReload(t, reloads)
+	if err := os.Symlink(next, link+".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(link+".tmp", link); err != nil {
+		t.Fatal(err)
+	}
+	expectReload(t, reloads)
+	writeFile(t, next, "bob:rotated")
+	expectReload(t, reloads)
+	writeFile(t, old, "alice:unused")
+	select {
+	case <-reloads:
+		t.Fatal("retired target still watched")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestOverflowRestoresCoverage(t *testing.T) {
+	// Simulate the kernel dropping a directory-move event. After overflow
+	// only the newly installed inotify watch can observe the following edit.
+	r, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	path := filepath.Join(t.TempDir(), "users")
+	w := &fileWatcher{File: r, paths: []string{path}}
+	reloads := observeReloads(t, w)
+	if err := binary.Write(writer, binary.NativeEndian, unix.InotifyEvent{Wd: -1, Mask: unix.IN_Q_OVERFLOW}); err != nil {
+		t.Fatal(err)
+	}
+	expectReload(t, reloads)
+	writeFile(t, path, "alice:rotated")
+	expectReload(t, reloads)
+}
+
+func TestContinuousEditsStillTriggerReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "users")
+	w, err := watchFiles(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloads := observeReloads(t, w)
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case <-ticker.C:
+			writeFile(t, path, "alice:secret")
+		case <-reloads:
+			return
+		case <-timeout:
+			t.Fatal("continuous events postponed reload indefinitely")
+		}
+	}
+}

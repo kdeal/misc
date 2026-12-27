@@ -7,14 +7,18 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-
-	"os"
+	"io"
 	"strings"
 	"unicode"
 )
 
 func loadProxyUsers(path string) (map[string][sha256.Size]byte, error) {
-	data, err := os.ReadFile(path)
+	file, err := openAccessFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, err
 	}

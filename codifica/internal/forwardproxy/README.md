@@ -64,19 +64,22 @@ even when CONNECT establishes an HTTPS tunnel. Use only a trusted connection.
 
 ## Rotating credentials and destinations
 
-The Linux command watches the parent directories of the configured files using
-inotify. For nested Kubernetes keys it watches the projection root. A write,
-replacement, removal or Kubernetes `..data` symlink swap
-triggers a reload of both files after 100 ms of quiet. There is no periodic
-read. Use `-watch=false` for startup-only loading on filesystems that do not
-deliver notifications. Mount directories without `subPath` so Kubernetes can
-update the files. Replace local files by atomic rename to avoid partial reads.
+Both access files must be regular files. Symlinks to regular files are
+supported. The Linux command uses inotify to watch ordinary symlinks and
+their targets. It rebuilds the watches before each reload, including after
+a queue overflow, so switching a link also changes which target it tracks.
+A lost watch or a failure to reestablish coverage stops the proxy for restart.
 
-Allow time for Kubernetes to project each volume. Separate volumes may update
-at different times. For related changes, project both keys from one Secret
-in one volume. If a generation changes during the read, the swap event
-triggers another reload. A lost watch stops the service so a supervisor can
-restart it. An event queue overflow triggers a fresh read.
+A write, replacement, removal or Kubernetes `..data` swap triggers a reload
+after 100 ms of quiet. Continuous edits can delay it for up to one second
+from the first event. Replace files by atomic rename to avoid partial reads.
+There is no periodic read. Use `-watch=false` for startup-only loading.
+
+Mount directories without `subPath`. The watcher tracks the projection root
+even for nested keys. Allow time for Kubernetes to project each volume.
+Separate volumes may update at different times. For related changes, project
+both keys from one Secret in one volume. If a generation changes during the
+read, the swap event triggers another reload.
 
 Each request uses one snapshot. A read or validation failure logs an error
 and keeps both previous files in effect, including previous passwords, until
