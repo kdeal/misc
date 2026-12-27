@@ -3,6 +3,7 @@ package forwardproxy
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net"
@@ -21,6 +22,67 @@ func allowListFile(t *testing.T, contents string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestUserAllowList(t *testing.T) {
+	p, err := NewWithFiles(Files{
+		Auth: authFile(t, "alice:a\nbob:b\nAlice:c\n#team member:d"),
+		AllowList: allowListFile(t, "# destinations\r\n [alice] EXAMPLE.com.:080,443\r\n"+
+			"[alice] private.test:*\n[bob] example.com:443\n[bob] other.test:*\n[#team member]\tstaff.test:80"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// A permitted HTTP request reaches the stub dialer (502). A permitted
+	// CONNECT reaches the recorder's missing hijacker (501).
+	p.transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("test dial")
+	}
+	for _, tc := range []struct {
+		credentials, method, target string
+		want                        int
+	}{
+		{"alice:a", "GET", "http://example.com/", 502},
+		{"bob:b", "GET", "http://example.com/", 403},
+		{"Alice:c", "GET", "http://example.com/", 403},
+		{"alice:a", "CONNECT", "example.com:443", 501},
+		{"bob:b", "CONNECT", "EXAMPLE.com.:00443", 501},
+		{"bob:b", "CONNECT", "private.test:443", 403},
+		{"alice:a", "CONNECT", "private.test:8443", 501},
+		{"alice:a", "GET", "http://other.test/", 403},
+		{"bob:b", "GET", "http://other.test/", 502},
+		{"Alice:c", "CONNECT", "other.test:443", 403},
+		{"#team member:d", "GET", "http://staff.test/", 502},
+		{"alice:b", "CONNECT", "private.test:443", 407},
+	} {
+		r := httptest.NewRequest(tc.method, tc.target, nil)
+		r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(tc.credentials)))
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, r)
+		if w.Code != tc.want {
+			user, _, _ := strings.Cut(tc.credentials, ":")
+			t.Errorf("%s %s as %q: got %d, want %d", tc.method, tc.target, user, w.Code, tc.want)
+		}
+	}
+}
+
+func TestInvalidUserAllowList(t *testing.T) {
+	auth := authFile(t, "alice:a")
+	for _, entry := range []string{
+		"example.com:443", "[] example.com:443", "[ ] example.com:443",
+		"[alice example.com:443", "[alice]example.com:443", "[alice]",
+		"[alice:a] example.com:443", "[a\tb] example.com:443", "[\xff] example.com:443",
+		"[alice] example.com", "[alice] example.com:0", "[alice] 127.0.0.1:80",
+	} {
+		list := allowListFile(t, "[alice] valid.test:443\n"+entry)
+		if _, err := NewWithFiles(Files{Auth: auth, AllowList: list}); err == nil || !strings.Contains(err.Error(), "line 2") {
+			t.Errorf("expected line 2 error for %q, got %v", entry, err)
+		}
+	}
+	if _, err := NewWithFiles(Files{AllowList: allowListFile(t, "[alice] example.com:443")}); err == nil {
+		t.Error("accepted a user rule without authentication")
+	}
 }
 
 func TestAllowListEvaluationAndLogging(t *testing.T) {
@@ -119,7 +181,7 @@ func TestAllowListFile(t *testing.T) {
 		t.Fatalf("expected two unique hosts, got %v", p.policy.Load().allowList)
 	}
 	for _, host := range []string{"example.com", "EXAMPLE.COM", "Example.Com."} {
-		if _, ok := p.policy.Load().allowList[allowListKey(host, "*")]; !ok {
+		if _, ok := p.policy.Load().allowList[allowListKey("", host, "*")]; !ok {
 			t.Errorf("host %q not matched", host)
 		}
 	}

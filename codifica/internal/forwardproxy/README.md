@@ -105,18 +105,36 @@ AllowList: list})` and call `Reload()` to refresh the policy.
 
 ## Destination allow list
 
-Run `go run ./cmd/forwardproxy -allow-list ./allowed-hosts.txt` to restrict
-HTTP and CONNECT destinations. For example:
+Use both files to restrict HTTP and CONNECT destinations per user.
 
-```text
-# Allow example.com only on these ports
-example.com:80,443
-# Explicitly allow all ports
-api.example.com:*
+```sh
+go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.txt
 ```
 
-Each line must contain `hostname:ports`;
-surrounding whitespace, blank lines, and full-line `#` comments are accepted.
+In `allowed-hosts.txt`, put one `[username] hostname:ports` rule per line.
+For example, both users below can reach `example.com` on port 443. Only
+`alice` can reach it on port 80 and only `bob` can reach `api.example.com`.
+
+```text
+[alice] example.com:80,443
+[bob] example.com:443
+[bob] api.example.com:*
+```
+
+Usernames match the authenticated account exactly, including case and spaces
+inside the brackets. Separate the closing bracket and hostname with spaces or
+tabs. A user with no matching rule receives 403 in enforcement mode. Rules for
+absent users are inactive, so you can revoke credentials independently of
+allow-list updates. Remove stale rules before reusing a username.
+
+When migrating an authenticated proxy, prefix each old `hostname:ports` entry
+with the intended username in brackets. Repeat the entry for each user who
+needs access. Unscoped entries fail validation with `-auth-file`. Without
+`-auth-file`, use only bare `hostname:ports` entries, such as `example.com:443`.
+In Kubernetes, keep passwords in the Secret and put the rules in the
+`allowed-hosts` ConfigMap key. An empty list needs no migration.
+
+Surrounding whitespace, blank lines, and full-line `#` comments are accepted.
 Matching ignores hostname case and a trailing dot. Specify one numeric port or a
 comma-separated list of numeric ports (1–65535), such as `example.com:80,443`.
 Use `hostname:*` to explicitly allow all ports. Bare hostnames, empty port-list
@@ -130,12 +148,12 @@ all valid hostname destinations remain allowed.
 
 Hostname validation runs before allow-list evaluation. Invalid hostnames and IP
 literals are rejected without producing allow-list miss logs.
-Every allow-list miss for a valid hostname is logged at warning level with the destination hostname,
+Every allow-list miss for a valid hostname is logged at warning level with the username, destination hostname,
 port, request method, client address, and evaluation mode, whether or not it is blocked.
 To evaluate a list without enforcing it, run:
 
 ```sh
-go run ./cmd/forwardproxy -allow-list ./allowed-hosts.txt -evaluate
+go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.txt -evaluate
 ```
 
 `-evaluate` requires `-allow-list`. It allows unlisted hostnames through but still

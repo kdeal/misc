@@ -36,12 +36,13 @@ pair per line in a private file and start the proxy with `-auth-file /path/to/cr
 This flag is required unless the proxy binds to a literal loopback IP. The admin health
 check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 
-To restrict destinations, pass `-allow-list ./allowed-hosts.txt` with one
-`hostname:ports` entry per line. Use `example.com:80,443` for selected ports or
-`example.com:*` to explicitly allow all ports. Bare hostnames are invalid.
-HTTP URLs default to port 80. The list
-applies to HTTP and CONNECT; unlisted destinations receive
-403. Every allow-list miss is logged. Add `-evaluate` to log misses without
+To restrict destinations, pass `-allow-list ./allowed-hosts.txt`. With
+`-auth-file`, write one `[username] hostname:ports` rule per line. For example,
+`[alice] example.com:80,443` lets `alice` reach `example.com` on ports 80 and
+443. Repeat the rule for each user who needs access. Without authentication,
+use `hostname:ports` alone. Use `*` for all ports. HTTP defaults to port 80.
+Unlisted HTTP and CONNECT destinations receive 403, including all destinations
+for users with no rules. Every miss is logged. Add `-evaluate` to log misses without
 blocking unlisted hostnames. An empty file denies all destinations in enforcement
 mode, and an invalid or unreadable file prevents startup in either mode.
 The proxy watches configured access files for changes. A failed reload keeps

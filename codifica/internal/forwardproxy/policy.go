@@ -35,7 +35,7 @@ type Files struct {
 
 type policy struct {
 	users     map[string]account
-	allowList map[string]struct{}
+	allowList map[allowListEntry]struct{}
 }
 
 // NewWithFiles validates all configured files before returning a usable proxy.
@@ -73,7 +73,7 @@ func (f Files) load(previous map[string]account) (*policy, error) {
 		}
 	}
 	if f.AllowList != "" {
-		next.allowList, err = loadAllowList(f.AllowList)
+		next.allowList, err = loadAllowList(f.AllowList, next.users != nil)
 		if err != nil {
 			return nil, err
 		}

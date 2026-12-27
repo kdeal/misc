@@ -117,7 +117,7 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		port = "80"
 	}
 	logger := slog.With("user", user, "host", host, "port", port, "method", r.Method, "client", r.RemoteAddr)
-	if access.allowList != nil && !access.allowsDestination(host, port) {
+	if access.allowList != nil && !access.allowsDestination(user, host, port) {
 		logger.WarnContext(r.Context(), "destination is not in the allow list", "evaluate", p.files.Evaluate)
 		if !p.files.Evaluate {
 			http.Error(w, "destination is not in the allow list", http.StatusForbidden)

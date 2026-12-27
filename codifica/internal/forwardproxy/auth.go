@@ -19,6 +19,11 @@ type account struct {
 	requests *atomic.Uint64
 }
 
+func validUsername(user string) bool {
+	return utf8.ValidString(user) && strings.TrimSpace(user) != "" &&
+		!strings.Contains(user, ":") && strings.IndexFunc(user, unicode.IsControl) < 0
+}
+
 func loadProxyUsers(path string, previous map[string]account) (map[string]account, error) {
 	file, err := openAccessFile(path)
 	if err != nil {
@@ -37,8 +42,8 @@ func loadProxyUsers(path string, previous map[string]account) (map[string]accoun
 			credentials = strings.TrimSuffix(s, "\r")
 		}
 		user, password, _ := strings.Cut(credentials, ":")
-		if !utf8.ValidString(user) || strings.TrimSpace(user) == "" || strings.TrimSpace(password) == "" ||
-			strings.IndexFunc(credentials, unicode.IsControl) >= 0 {
+		if !validUsername(user) || strings.TrimSpace(password) == "" ||
+			strings.IndexFunc(password, unicode.IsControl) >= 0 {
 			return nil, fmt.Errorf("line %d: expected nonempty username:password", line)
 		}
 		if _, exists := users[user]; exists {
