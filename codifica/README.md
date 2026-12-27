@@ -36,8 +36,8 @@ pair per line in a private file and start the proxy with `-auth-file /path/to/cr
 This flag is required unless the proxy binds to a literal loopback IP. The admin health
 check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 
-To restrict destinations, pass `-allow-list ./allowed-hosts.json`. With
-`-auth-file`, list each username once. Each domain requires exactly one
+To restrict destinations, pass `-allow-list ./allowed-hosts.json`. List
+each username once. Each domain requires exactly one
 field, either `ports` with an array of port numbers or `all` set to `true`.
 Combining both fields is invalid.
 
@@ -53,8 +53,9 @@ Combining both fields is invalid.
 }
 ```
 
-Without authentication, omit the username level, as in
-`{"example.com": {"ports": [443]}}`. In either mode, `{}` denies all destinations.
+For local testing without `-auth-file`, bind to a literal loopback IP and use
+`{"anonymous": {"example.com": {"ports": [443]}}}`. With `-auth-file`, missing
+or invalid credentials always receive 407. In either mode, `{}` denies all destinations.
 HTTP and CONNECT requests without a matching rule receive 403. Add `-evaluate`
 to log misses without blocking them. Invalid JSON or rules prevent startup.
 The proxy watches configured access files for changes. A failed reload keeps

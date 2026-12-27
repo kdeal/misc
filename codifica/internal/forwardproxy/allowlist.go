@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// Username (empty for anonymous access) -> domain -> ports.
+// Username -> domain -> ports.
 type allowList map[string]map[string]allowedPorts
 
 type allowedPorts struct {
@@ -18,7 +18,7 @@ type allowedPorts struct {
 	ports map[uint16]bool
 }
 
-func loadAllowList(path string, authenticated bool) (allowList, error) {
+func loadAllowList(path string) (allowList, error) {
 	file, err := openAccessFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("open allow list: %w", err)
@@ -29,23 +29,16 @@ func loadAllowList(path string, authenticated bool) (allowList, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read allow list %q: %w", path, err)
 	}
-	list, err := parseAllowList(data, authenticated)
+	list, err := parseAllowList(data)
 	if err != nil {
 		return nil, fmt.Errorf("allow list %q: %w", path, err)
 	}
 	return list, nil
 }
 
-func parseAllowList(data []byte, authenticated bool) (allowList, error) {
+func parseAllowList(data []byte) (allowList, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("expected UTF-8 JSON")
-	}
-	if !authenticated {
-		domains, err := parseDomains(data)
-		if err != nil {
-			return nil, err
-		}
-		return allowList{"": domains}, nil
 	}
 	var users map[string]json.RawMessage
 	if err := json.Unmarshal(data, &users); err != nil {

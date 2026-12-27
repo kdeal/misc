@@ -97,7 +97,7 @@ func TestPolicyReload(t *testing.T) {
 }
 
 func TestConcurrentReload(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"example.com":{"ports":[443]}}`)})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"anonymous":{"example.com":{"ports":[443]}}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -73,7 +73,7 @@ func (f Files) load(previous map[string]account) (*policy, error) {
 		}
 	}
 	if f.AllowList != "" {
-		next.allowList, err = loadAllowList(f.AllowList, next.users != nil)
+		next.allowList, err = loadAllowList(f.AllowList)
 		if err != nil {
 			return nil, err
 		}

@@ -73,6 +73,41 @@ func TestUserAllowList(t *testing.T) {
 	}
 }
 
+func TestAnonymousAllowList(t *testing.T) {
+	list := allowListFile(t, `{
+		"anonymous": {"local.test": {"ports": [443]}},
+		"alice": {"private.test": {"ports": [443]}}
+	}`)
+	auth := authFile(t, "alice:secret")
+	for _, tc := range []struct {
+		auth, credentials, target string
+		want                      int
+	}{
+		// A recorder lacks a hijacker, so an allowed CONNECT returns 501.
+		{"", "", "local.test:443", 501},
+		{"", "alice:secret", "private.test:443", 403},
+		{auth, "", "local.test:443", 407},
+		{auth, "alice:wrong", "local.test:443", 407},
+		{auth, "alice:secret", "local.test:443", 403},
+		{auth, "alice:secret", "private.test:443", 501},
+	} {
+		p, err := NewWithFiles(Files{Auth: tc.auth, AllowList: list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodConnect, tc.target, nil)
+		if tc.credentials != "" {
+			r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(tc.credentials)))
+		}
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, r)
+		p.Close()
+		if w.Code != tc.want {
+			t.Errorf("auth enabled=%t, target=%s: got %d, want %d", tc.auth != "", tc.target, w.Code, tc.want)
+		}
+	}
+}
+
 func TestAllowListLastKeyWins(t *testing.T) {
 	list, err := parseAllowList([]byte(`{
 		"alice": {"old.test": {"all": true}},
@@ -81,7 +116,7 @@ func TestAllowListLastKeyWins(t *testing.T) {
 			"example.com": {"ports": [80], "ports": [443]},
 			"other.test": {"all": false, "all": true}
 		}
-	}`), true)
+	}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,12 +138,9 @@ func TestInvalidJSONAllowList(t *testing.T) {
 		`{"alice":null}`, `{"a.test":{"ports":[80]}}`, `{"a.test":{"all":true}}`,
 		`{"alice":{"a.test":null}}`, `{"alice":{"a.test":{"ports":[80,"*"]}}}`,
 	} {
-		if _, err := parseAllowList([]byte(contents), true); err == nil {
-			t.Errorf("accepted invalid authenticated allow list %q", contents)
+		if _, err := parseAllowList([]byte(contents)); err == nil {
+			t.Errorf("accepted invalid allow list %q", contents)
 		}
-	}
-	if _, err := parseAllowList([]byte(`{"alice":{"a.test":{"ports":[80]}}}`), false); err == nil {
-		t.Error("accepted user rules without authentication")
 	}
 }
 
@@ -120,7 +152,7 @@ func TestInvalidDomainRule(t *testing.T) {
 		`{"all":false,"ports":[443]}`, `{"all":true,"ports":null}`,
 	} {
 		data := fmt.Sprintf(`{"alice":{"example.com":%s}}`, rule)
-		if _, err := parseAllowList([]byte(data), true); err == nil {
+		if _, err := parseAllowList([]byte(data)); err == nil {
 			t.Errorf("accepted invalid domain rule %s", rule)
 		}
 	}
@@ -138,8 +170,8 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 	defer upstream.Close()
 	target := strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1)
 	port := upstream.Listener.Addr().(*net.TCPAddr).Port
-	match := fmt.Sprintf(`{"localhost":{"ports":[%d]}}`, port)
-	listMatch := fmt.Sprintf(`{"localhost":{"ports":[%d,1]}}`, port)
+	match := fmt.Sprintf(`{"anonymous":{"localhost":{"ports":[%d]}}}`, port)
+	listMatch := fmt.Sprintf(`{"anonymous":{"localhost":{"ports":[%d,1]}}}`, port)
 
 	for _, tc := range []struct {
 		name     string
@@ -147,19 +179,20 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 		evaluate bool
 		wantLog  bool
 	}{
-		{"enforce miss", `{"example.com":{"all":true}}`, false, true},
-		{"evaluate miss", `{"example.com":{"all":true}}`, true, true},
-		{"enforce match", `{"localhost":{"all":true}}`, false, false},
-		{"evaluate match", `{"localhost":{"all":true}}`, true, false},
+		{"enforce miss", `{"anonymous":{"example.com":{"all":true}}}`, false, true},
+		{"evaluate miss", `{"anonymous":{"example.com":{"all":true}}}`, true, true},
+		{"enforce match", `{"anonymous":{"localhost":{"all":true}}}`, false, false},
+		{"evaluate match", `{"anonymous":{"localhost":{"all":true}}}`, true, false},
 		{"evaluate empty", "{}", true, true},
+		{"missing anonymous", `{"alice":{"localhost":{"all":true}}}`, false, true},
 		{"enforce port match", match, false, false},
 		{"evaluate port match", match, true, false},
-		{"enforce port miss", `{"localhost":{"ports":[1]}}`, false, true},
-		{"evaluate port miss", `{"localhost":{"ports":[1]}}`, true, true},
+		{"enforce port miss", `{"anonymous":{"localhost":{"ports":[1]}}}`, false, true},
+		{"evaluate port miss", `{"anonymous":{"localhost":{"ports":[1]}}}`, true, true},
 		{"enforce port list match", listMatch, false, false},
 		{"evaluate port list match", listMatch, true, false},
-		{"enforce port list miss", `{"localhost":{"ports":[1,2]}}`, false, true},
-		{"evaluate port list miss", `{"localhost":{"ports":[1,2]}}`, true, true},
+		{"enforce port list miss", `{"anonymous":{"localhost":{"ports":[1,2]}}}`, false, true},
+		{"evaluate port list miss", `{"anonymous":{"localhost":{"ports":[1,2]}}}`, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := NewWithFiles(Files{AllowList: allowListFile(t, tc.list), Evaluate: tc.evaluate})
@@ -189,7 +222,10 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 				if (tc.wantLog && count != 1) || (!tc.wantLog && count != 0) {
 					t.Errorf("%s: unexpected logs: %s", method, logs.String())
 				}
-				if tc.wantLog && (!strings.Contains(logs.String(), "host=localhost") || !strings.Contains(logs.String(), "method="+method) || !strings.Contains(logs.String(), "port="+strings.Split(target, ":")[2])) {
+				if tc.wantLog && (!strings.Contains(logs.String(), "user=anonymous") ||
+					!strings.Contains(logs.String(), "host=localhost") ||
+					!strings.Contains(logs.String(), "method="+method) ||
+					!strings.Contains(logs.String(), "port="+strings.Split(target, ":")[2])) {
 					t.Errorf("missing request details: %s", logs.String())
 				}
 			}
@@ -216,16 +252,16 @@ func TestAllowListEvaluationAndLogging(t *testing.T) {
 }
 
 func TestAllowListFile(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"EXAMPLE.com.":{"all":true}, "localhost":{"all":true}}`)})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"anonymous":{"EXAMPLE.com.":{"all":true}, "localhost":{"all":true}}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if len(p.policy.Load().allowList[""]) != 2 {
+	if len(p.policy.Load().allowList["anonymous"]) != 2 {
 		t.Fatalf("expected two unique hosts, got %v", p.policy.Load().allowList)
 	}
 	for _, host := range []string{"example.com", "EXAMPLE.COM", "Example.Com."} {
-		if !p.policy.Load().allowsDestination("", host, "80") {
+		if !p.policy.Load().allowsDestination("anonymous", host, "80") {
 			t.Errorf("host %q not matched", host)
 		}
 	}
@@ -233,14 +269,14 @@ func TestAllowListFile(t *testing.T) {
 
 func TestInvalidAllowListFile(t *testing.T) {
 	for _, host := range []string{"", "127.0.0.1", "::1", "*.example.com", "https://example.com", "example.com:443", "bad host", "bad..test", "example.com # comment", strings.Repeat("a", 70000)} {
-		data := fmt.Sprintf(`{"valid.test":{"ports":[80]},%q:{"all":true}}`, host)
-		if _, err := parseAllowList([]byte(data), false); err == nil {
+		data := fmt.Sprintf(`{"anonymous":{"valid.test":{"ports":[80]},%q:{"all":true}}}`, host)
+		if _, err := parseAllowList([]byte(data)); err == nil {
 			t.Errorf("accepted invalid domain %.40q", host)
 		}
 	}
 	for _, ports := range []string{`null`, `[null]`, `80`, `"80"`, `["*"]`, `[80,"443"]`, `[80,0]`, `[-1]`, `[65536]`, `[1.5]`, `["https"]`, `{}`} {
-		data := fmt.Sprintf(`{"example.com":{"ports":%s}}`, ports)
-		if _, err := parseAllowList([]byte(data), false); err == nil {
+		data := fmt.Sprintf(`{"anonymous":{"example.com":{"ports":%s}}}`, ports)
+		if _, err := parseAllowList([]byte(data)); err == nil {
 			t.Errorf("accepted invalid ports %s", ports)
 		}
 	}
@@ -250,7 +286,7 @@ func TestInvalidAllowListFile(t *testing.T) {
 }
 
 func TestAllowListPorts(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"EXAMPLE.com.":{"ports":[80,443,443,8081]}, "other.test":{"all":true}}`)})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"anonymous":{"EXAMPLE.com.":{"ports":[80,443,443,8081]}, "other.test":{"all":true}}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +323,7 @@ func TestAllowListPorts(t *testing.T) {
 }
 
 func TestAllowListRejectsDestinations(t *testing.T) {
-	for _, contents := range []string{`{"example.com":{"all":true}}`, "{}"} {
+	for _, contents := range []string{`{"anonymous":{"example.com":{"all":true}}}`, "{}"} {
 		p, err := NewWithFiles(Files{AllowList: allowListFile(t, contents)})
 		if err != nil {
 			t.Fatal(err)

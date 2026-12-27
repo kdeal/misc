@@ -111,7 +111,7 @@ Use both files to restrict HTTP and CONNECT destinations per user.
 go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.json
 ```
 
-With `-auth-file`, the JSON keys are usernames. Each user has a map of
+The top-level JSON keys are usernames. Each user has a map of
 domains to port rules. In this example both users can reach `example.com` on
 port 443. Only `alice` can reach it on port 80. Only `bob` can reach
 `api.example.com`, on any port.
@@ -142,8 +142,21 @@ port 443. Only `alice` can reach it on port 80. Only `bob` can reach
   can revoke credentials independently of allow-list updates. Remove stale
   rules before reusing a username.
 
-Without `-auth-file`, omit the username level, for example
-`{"example.com": {"ports": [80, 443]}, "api.example.com": {"all": true}}`.
+For local testing, you can omit `-auth-file` only when listening on a literal
+loopback IP such as `127.0.0.1` or `::1`. All requests then use the `anonymous`
+entry, regardless of any proxy credentials sent by the client.
+
+```json
+{
+  "anonymous": {
+    "example.com": {"ports": [80, 443]}
+  }
+}
+```
+
+If the allow list omits `anonymous`, enforcement blocks all such requests.
+With `-auth-file`, missing or invalid credentials always receive 407. The
+proxy never falls back to anonymous access after an authentication failure.
 
 Use `{}` to deny all destinations in either mode. Missing permissions yield
 403 in enforcement mode. Omitting `-allow-list` allows all valid hostnames.

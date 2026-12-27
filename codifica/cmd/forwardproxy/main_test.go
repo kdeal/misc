@@ -15,6 +15,7 @@ func TestConfig(t *testing.T) {
 	for _, args := range []string{
 		"-listen :8081", "-listen 0.0.0.0:8081", "-listen [::]:8081",
 		"-listen localhost:8081", "-listen 10.42.0.2:8081",
+		"-listen :8081 -allow-list rules.json", "-listen 10.42.0.2:8081 -allow-list rules.json -evaluate",
 		"-listen :8081 -auth-file=", "-auth-file=", "-allow-list=", "-evaluate",
 		"-listen bad", "ignored -auth-file users",
 	} {

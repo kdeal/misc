@@ -83,7 +83,7 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p.requests.Add(1)
 	access := p.policy.Load()
-	var user string
+	user := "anonymous"
 	if access.users != nil {
 		var ok bool
 		user, ok = authenticate(r.Header.Values("Proxy-Authorization"), access.users)
