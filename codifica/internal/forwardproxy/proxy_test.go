@@ -196,6 +196,9 @@ func TestConnectAndClose(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("CONNECT failed: %s", resp.Status)
 	}
+	if !strings.Contains(scrape(t, p), "codifica_proxy_active_tunnels 1\n") {
+		t.Fatal("open tunnel not counted")
+	}
 	body := make([]byte, 5)
 	if _, err := io.ReadFull(reader, body); err != nil || string(body) != "hello" {
 		t.Fatalf("tunnel echo = %q, error %v", body, err)
