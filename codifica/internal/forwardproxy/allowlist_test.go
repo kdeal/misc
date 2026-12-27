@@ -149,7 +149,8 @@ func TestInvalidDomainRule(t *testing.T) {
 		`[443]`, `"*"`, `{}`, `{"port":[443]}`, `{"all":true,"extra":1}`,
 		`{"all":false}`, `{"all":null}`, `{"all":"true"}`,
 		`{"all":true,"ports":[443]}`, `{"ports":[],"all":true}`,
-		`{"all":false,"ports":[443]}`, `{"all":true,"ports":null}`,
+		`{"ports":[443],"ports":[null]}`,
+		`{"all":false,"ports":[443]}`, `{"all":true,"ports":null}`, `{"all":null,"ports":[443]}`,
 	} {
 		data := fmt.Sprintf(`{"alice":{"example.com":%s}}`, rule)
 		if _, err := parseAllowList([]byte(data)); err == nil {

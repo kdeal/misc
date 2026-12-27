@@ -160,9 +160,11 @@ proxy never falls back to anonymous access after an authentication failure.
 
 Use `{}` to deny all destinations in either mode. Missing permissions yield
 403 in enforcement mode. Omitting `-allow-list` allows all valid hostnames.
-For repeated JSON keys, the last value replaces the entire earlier value,
-including any nested rules. An unreadable file, empty file, comments or
-`null` prevent startup. A failed reload leaves the last valid policy in effect.
+Go matches the `ports` and `all` field names case-insensitively. For repeated
+JSON keys, the last value replaces the earlier value, including any nested
+rules. Every value must decode to its expected type. An unreadable file,
+empty file, comments or `null` prevent startup. A failed reload leaves the
+last valid policy in effect.
 
 When upgrading, convert line-based rules to JSON. In Kubernetes, keep
 `username:password` lines in the Secret. Update the proxy image and the
