@@ -37,13 +37,13 @@ This flag is required unless the proxy binds to a literal loopback IP. The admin
 check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
 
 To restrict destinations, pass `-allow-list ./allowed-hosts.json`. With
-`-auth-file`, list each domain once and give each user specific ports or `"*"`
-for all ports on that domain.
+`-auth-file`, list each username once. For each domain, give that user an
+array of ports or `"*"` to allow all ports.
 
 ```json
 {
-  "example.com": {"alice": [80, 443], "bob": [443]},
-  "api.example.com": {"bob": "*"}
+  "alice": {"example.com": [80, 443]},
+  "bob": {"example.com": [443], "api.example.com": "*"}
 }
 ```
 

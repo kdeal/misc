@@ -27,12 +27,12 @@ func allowListFile(t *testing.T, contents string) string {
 
 func TestUserAllowList(t *testing.T) {
 	p, err := NewWithFiles(Files{
-		Auth: authFile(t, "alice:a\nbob:b\nAlice:c\n#team member:d"),
+		Auth: authFile(t, "alice:a\nbob:b\nAlice:c\n#team member:d\ncarol:e"),
 		AllowList: allowListFile(t, `{
-			"EXAMPLE.com.": {"alice": [80, 443], "bob": [443]},
-			"private.test": {"alice": "*", "bob": []},
-			"other.test": {"bob": "*"},
-			"staff.test": {"#team member": [80]}
+			"alice": {"EXAMPLE.com.": [80, 443], "private.test": "*"},
+			"bob": {"example.com": [443], "private.test": [], "other.test": "*"},
+			"Alice": {},
+			"#team member": {"staff.test": [80]}
 		}`),
 	})
 	if err != nil {
@@ -50,6 +50,7 @@ func TestUserAllowList(t *testing.T) {
 	}{
 		{"alice:a", "GET", "http://example.com/", 502},
 		{"bob:b", "GET", "http://example.com/", 403},
+		{"carol:e", "GET", "http://example.com/", 403},
 		{"Alice:c", "GET", "http://example.com/", 403},
 		{"alice:a", "CONNECT", "example.com:443", 501},
 		{"bob:b", "CONNECT", "EXAMPLE.com.:00443", 501},
@@ -75,18 +76,18 @@ func TestUserAllowList(t *testing.T) {
 func TestInvalidJSONAllowList(t *testing.T) {
 	for _, contents := range []string{
 		"", "# deny all", "example.com:443", "[alice] example.com:443", "null",
-		`["example.com:443"]`, `{} {}`, `{} trailing`, `{"example.com":{`,
-		`{"example.com":{}, "EXAMPLE.com.":{}}`, `{"example.com":{}, "example.com":{}}`,
-		`{"a.test":{"alice":[80],"ali\u0063e":[443]}}`, `{"a.test":{"":[80]}}`,
-		`{"a.test":{" ":[80]}}`, `{"a.test":{"alice:a":[]}}`, `{"a.test":{"a\tb":[]}}`,
-		"{\"a.test\":{\"\xff\":[]}}", `{"a.test":null}`, `{"a.test":[80]}`, `{"a.test":"*"}`,
-		`{"a.test":{"alice":null}}`, `{"a.test":{"alice":[80,"*"]}}`,
+		`["example.com:443"]`, `{} {}`, `{} trailing`, `{"alice":{`,
+		`{"alice":{}, "ali\u0063e":{}}`, `{"alice":{"a.test":[80],"a.test":[443]}}`,
+		`{"alice":{"a.test":[80],"A.TEST.":[443]}}`, `{"alice":{"127.0.0.1":[80]}}`,
+		`{"":{}}`, `{" ":{}}`, `{"alice:a":{}}`, `{"a\tb":{}}`, "{\"\xff\":{}}",
+		`{"alice":null}`, `{"a.test":[80]}`, `{"a.test":"*"}`,
+		`{"alice":{"a.test":null}}`, `{"alice":{"a.test":[80,"*"]}}`,
 	} {
 		if _, err := parseAllowList([]byte(contents), true); err == nil {
 			t.Errorf("accepted invalid authenticated allow list %q", contents)
 		}
 	}
-	if _, err := parseAllowList([]byte(`{"a.test":{"alice":[80]}}`), false); err == nil {
+	if _, err := parseAllowList([]byte(`{"alice":{"a.test":[80]}}`), false); err == nil {
 		t.Error("accepted user rules without authentication")
 	}
 }
@@ -186,7 +187,7 @@ func TestAllowListFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if len(p.policy.Load().allowList) != 2 {
+	if len(p.policy.Load().allowList[""]) != 2 {
 		t.Fatalf("expected two unique hosts, got %v", p.policy.Load().allowList)
 	}
 	for _, host := range []string{"example.com", "EXAMPLE.COM", "Example.Com."} {
@@ -271,7 +272,7 @@ func TestAllowListRejectsDestinations(t *testing.T) {
 				}
 			}
 		}
-		if len(p.policy.Load().allowList) == 0 {
+		if contents == "{}" {
 			w := httptest.NewRecorder()
 			p.Handler().ServeHTTP(w, httptest.NewRequest("GET", "http://example.com/", nil))
 			if w.Code != http.StatusForbidden {

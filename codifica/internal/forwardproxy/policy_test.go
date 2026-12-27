@@ -12,7 +12,7 @@ import (
 
 func TestPolicyReload(t *testing.T) {
 	auth := authFile(t, "a:old")
-	list := allowListFile(t, `{"old.test":{"a":[443]}}`)
+	list := allowListFile(t, `{"a":{"old.test":[443]}}`)
 	link := filepath.Join(t.TempDir(), "users")
 	if err := os.Symlink(auth, link); err != nil {
 		t.Fatal(err)
@@ -64,14 +64,14 @@ func TestPolicyReload(t *testing.T) {
 
 	// The Secret can rotate before the ConfigMap. A stale rule must not
 	// prevent revocation or grant the new user the old user's access.
-	write(list, `{"old.test":{"a":[443]}}`)
+	write(list, `{"a":{"old.test":[443]}}`)
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	check("a:old", "old.test", 407)
 	check("b:new", "old.test", 403)
 
-	write(list, `{"new.test":{"b":[443]}}`)
+	write(list, `{"b":{"new.test":[443]}}`)
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}

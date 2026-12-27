@@ -111,15 +111,15 @@ Use both files to restrict HTTP and CONNECT destinations per user.
 go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.json
 ```
 
-The JSON keys are exact domain names. With `-auth-file`, each domain maps
-usernames to ports. In this example both users can reach `example.com` on
+With `-auth-file`, the JSON keys are usernames. Each user has a map of
+domains to ports. In this example both users can reach `example.com` on
 port 443. Only `alice` can reach it on port 80. Only `bob` can reach
 `api.example.com`, on any port.
 
 ```json
 {
-  "example.com": {"alice": [80, 443], "bob": [443]},
-  "api.example.com": {"bob": "*"}
+  "alice": {"example.com": [80, 443]},
+  "bob": {"example.com": [443], "api.example.com": "*"}
 }
 ```
 
@@ -127,9 +127,10 @@ port 443. Only `alice` can reach it on port 80. Only `bob` can reach
   An empty array allows no ports. HTTP defaults to port 80. CONNECT requires
   an explicit port. Request ports match numerically, including leading zeros.
 - Domain matching ignores case and a trailing dot. List subdomains separately.
-  URLs, wildcard domains, IP literals and duplicate domains are invalid.
-- Usernames match exactly, including case and spaces. A user omitted from a
-  domain has no access to it. Rules for absent accounts are inactive, so you
+  URLs, wildcard domains, IP literals and duplicate domains within a user’s
+  rules are invalid.
+- Usernames match exactly, including case and spaces. A missing user or
+  an empty domain map grants no access. Rules for absent accounts are inactive, so you
   can revoke credentials independently of allow-list updates. Remove stale
   rules before reusing a username.
 

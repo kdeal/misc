@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// Domain -> authenticated username (empty for anonymous access) -> ports.
+// Username (empty for anonymous access) -> domain -> ports.
 type allowList map[string]map[string]allowedPorts
 
 type allowedPorts struct {
@@ -41,40 +41,52 @@ func parseAllowList(data []byte, authenticated bool) (allowList, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("expected UTF-8 JSON")
 	}
+	if !authenticated {
+		domains, err := parseDomains(data)
+		if err != nil {
+			return nil, err
+		}
+		return allowList{"": domains}, nil
+	}
+	var users ruleObject
+	if err := json.Unmarshal(data, &users); err != nil {
+		return nil, err
+	}
+	list := make(allowList, len(users))
+	for user, raw := range users {
+		if !validUsername(user) {
+			return nil, errors.New("invalid username")
+		}
+		domains, err := parseDomains(raw)
+		if err != nil {
+			return nil, fmt.Errorf("domains for %q: %w", user, err)
+		}
+		list[user] = domains
+	}
+	return list, nil
+}
+
+func parseDomains(data []byte) (map[string]allowedPorts, error) {
 	var domains ruleObject
 	if err := json.Unmarshal(data, &domains); err != nil {
 		return nil, err
 	}
-	list := make(allowList, len(domains))
+	rules := make(map[string]allowedPorts, len(domains))
 	for domain, raw := range domains {
 		if !allowedHost(domain) {
 			return nil, fmt.Errorf("invalid domain %q", domain)
 		}
 		host := normalizeHost(domain)
-		if _, exists := list[host]; exists {
+		if _, exists := rules[host]; exists {
 			return nil, fmt.Errorf("duplicate domain %q", domain)
 		}
-		var users ruleObject
-		if authenticated {
-			if err := json.Unmarshal(raw, &users); err != nil {
-				return nil, fmt.Errorf("users for %q: %w", domain, err)
-			}
-		} else {
-			users = ruleObject{"": raw}
+		ports, err := parsePorts(raw)
+		if err != nil {
+			return nil, fmt.Errorf("domain %q: %w", domain, err)
 		}
-		list[host] = make(map[string]allowedPorts, len(users))
-		for user, value := range users {
-			if authenticated && !validUsername(user) {
-				return nil, fmt.Errorf("invalid username for %q", domain)
-			}
-			ports, err := parsePorts(value)
-			if err != nil {
-				return nil, fmt.Errorf("domain %q, user %q: %w", domain, user, err)
-			}
-			list[host][user] = ports
-		}
+		rules[host] = ports
 	}
-	return list, nil
+	return rules, nil
 }
 
 // Reject duplicate domains and usernames instead of silently replacing a rule.
@@ -125,7 +137,7 @@ func parsePorts(raw json.RawMessage) (allowedPorts, error) {
 }
 
 func (p *policy) allowsDestination(user, host, port string) bool {
-	ports := p.allowList[normalizeHost(host)][user]
+	ports := p.allowList[user][normalizeHost(host)]
 	n, _ := strconv.Atoi(port) // Already validated by serveHTTP.
 	return ports.all || ports.ports[uint16(n)]
 }
