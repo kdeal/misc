@@ -73,11 +73,31 @@ func TestUserAllowList(t *testing.T) {
 	}
 }
 
+func TestAllowListLastKeyWins(t *testing.T) {
+	list, err := parseAllowList([]byte(`{
+		"alice": {"old.test": {"all": true}},
+		"ali\u0063e": {
+			"example.com": {"all": true},
+			"example.com": {"ports": [80], "ports": [443]},
+			"other.test": {"all": false, "all": true}
+		}
+	}`), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := policy{allowList: list}
+	if p.allowsDestination("alice", "old.test", "443") || p.allowsDestination("alice", "example.com", "80") {
+		t.Fatal("overwritten rules still grant access")
+	}
+	if !p.allowsDestination("alice", "example.com", "443") || !p.allowsDestination("alice", "other.test", "80") {
+		t.Fatal("last rule did not take effect")
+	}
+}
+
 func TestInvalidJSONAllowList(t *testing.T) {
 	for _, contents := range []string{
 		"", "# deny all", "example.com:443", "[alice] example.com:443", "null",
 		`["example.com:443"]`, `{} {}`, `{} trailing`, `{"alice":{`,
-		`{"alice":{}, "ali\u0063e":{}}`, `{"alice":{"a.test":{"ports":[80]},"a.test":{"ports":[443]}}}`,
 		`{"alice":{"a.test":{"ports":[80]},"A.TEST.":{"ports":[443]}}}`, `{"alice":{"127.0.0.1":{"ports":[80]}}}`,
 		`{"":{}}`, `{" ":{}}`, `{"alice:a":{}}`, `{"a\tb":{}}`, "{\"\xff\":{}}",
 		`{"alice":null}`, `{"a.test":{"ports":[80]}}`, `{"a.test":{"all":true}}`,
@@ -98,7 +118,6 @@ func TestInvalidDomainRule(t *testing.T) {
 		`{"all":false}`, `{"all":null}`, `{"all":"true"}`,
 		`{"all":true,"ports":[443]}`, `{"ports":[],"all":true}`,
 		`{"all":false,"ports":[443]}`, `{"all":true,"ports":null}`,
-		`{"all":true,"all":true}`, `{"ports":[80],"ports":[443]}`,
 	} {
 		data := fmt.Sprintf(`{"alice":{"example.com":%s}}`, rule)
 		if _, err := parseAllowList([]byte(data), true); err == nil {

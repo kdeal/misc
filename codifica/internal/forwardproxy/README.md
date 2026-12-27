@@ -135,8 +135,8 @@ port 443. Only `alice` can reach it on port 80. Only `bob` can reach
   ports. HTTP defaults to port 80. CONNECT requires
   an explicit port. Request ports match numerically, including leading zeros.
 - Domain matching ignores case and a trailing dot. List subdomains separately.
-  URLs, wildcard domains, IP literals and duplicate domains within a user’s
-  rules are invalid.
+  URLs, wildcard domains and IP literals are invalid. Two distinct keys such
+  as `example.com` and `EXAMPLE.COM.` cannot identify the same domain for one user.
 - Usernames match exactly, including case and spaces. A missing user or
   an empty domain map grants no access. Rules for absent accounts are inactive, so you
   can revoke credentials independently of allow-list updates. Remove stale
@@ -147,8 +147,9 @@ Without `-auth-file`, omit the username level, for example
 
 Use `{}` to deny all destinations in either mode. Missing permissions yield
 403 in enforcement mode. Omitting `-allow-list` allows all valid hostnames.
-An unreadable file, empty file, comments, `null` or duplicate keys prevent
-startup. A failed reload leaves the last valid policy in effect.
+For repeated JSON keys, the last value replaces the entire earlier value,
+including any nested rules. An unreadable file, empty file, comments or
+`null` prevent startup. A failed reload leaves the last valid policy in effect.
 
 When upgrading, convert line-based rules to JSON. In Kubernetes, keep
 `username:password` lines in the Secret. Update the proxy image and the

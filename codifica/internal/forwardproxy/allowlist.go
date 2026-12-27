@@ -1,7 +1,6 @@
 package forwardproxy
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,9 +47,12 @@ func parseAllowList(data []byte, authenticated bool) (allowList, error) {
 		}
 		return allowList{"": domains}, nil
 	}
-	var users ruleObject
+	var users map[string]json.RawMessage
 	if err := json.Unmarshal(data, &users); err != nil {
 		return nil, err
+	}
+	if users == nil {
+		return nil, errors.New("expected a JSON object for users")
 	}
 	list := make(allowList, len(users))
 	for user, raw := range users {
@@ -67,9 +69,12 @@ func parseAllowList(data []byte, authenticated bool) (allowList, error) {
 }
 
 func parseDomains(data []byte) (map[string]allowedPorts, error) {
-	var domains ruleObject
+	var domains map[string]json.RawMessage
 	if err := json.Unmarshal(data, &domains); err != nil {
 		return nil, err
+	}
+	if domains == nil {
+		return nil, errors.New("expected a JSON object for domains")
 	}
 	rules := make(map[string]allowedPorts, len(domains))
 	for domain, raw := range domains {
@@ -89,36 +94,8 @@ func parseDomains(data []byte) (map[string]allowedPorts, error) {
 	return rules, nil
 }
 
-// Reject duplicate keys at every level instead of silently replacing a rule.
-// UnmarshalJSON receives one syntactically valid JSON value.
-type ruleObject map[string]json.RawMessage
-
-func (o *ruleObject) UnmarshalJSON(data []byte) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
-		return errors.New("expected a JSON object")
-	}
-	*o = make(ruleObject)
-	for dec.More() {
-		key, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		name := key.(string)
-		if _, exists := (*o)[name]; exists {
-			return fmt.Errorf("duplicate key %q", name)
-		}
-		var raw json.RawMessage
-		if err := dec.Decode(&raw); err != nil {
-			return err
-		}
-		(*o)[name] = raw
-	}
-	return nil
-}
-
 func parsePorts(raw json.RawMessage) (allowedPorts, error) {
-	var rule ruleObject
+	var rule map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &rule); err != nil {
 		return allowedPorts{}, err
 	}
