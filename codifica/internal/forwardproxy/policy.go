@@ -35,7 +35,7 @@ type Files struct {
 
 type policy struct {
 	users     map[string]account
-	allowList map[string]struct{}
+	allowList allowList
 }
 
 // NewWithFiles validates all configured files before returning a usable proxy.

@@ -25,7 +25,7 @@ func scrape(t *testing.T, p *Proxy) string {
 
 func TestConcurrentReloadPreservesNewUserCount(t *testing.T) {
 	path := authFile(t, "alice:old")
-	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "")})
+	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "{}")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestUserMetricsAndLogging(t *testing.T) {
 	defer slog.SetDefault(previous)
 
 	path := authFile(t, "alice:private\nbob:secret")
-	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "")})
+	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "{}")})
 	if err != nil {
 		t.Fatal(err)
 	}

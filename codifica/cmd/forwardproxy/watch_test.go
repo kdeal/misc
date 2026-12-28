@@ -57,7 +57,7 @@ func testRotation(t *testing.T, key string) {
 		t.Fatal(err)
 	}
 	list := filepath.Join(t.TempDir(), "allowed")
-	writeFile(t, list, "example.com:443")
+	writeFile(t, list, `{"alice":{"example.com":{"ports":[443]}}}`)
 
 	w, err := watchFiles(auth, list)
 	if err != nil {
@@ -118,7 +118,7 @@ func testRotation(t *testing.T, key string) {
 	writeFile(t, list, "broken")
 	wait(true)
 	check("third", 501)
-	writeFile(t, list+".tmp", "other.test:443")
+	writeFile(t, list+".tmp", `{"alice":{"other.test":{"ports":[443]}}}`)
 	if err := os.Rename(list+".tmp", list); err != nil {
 		t.Fatal(err)
 	}

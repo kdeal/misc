@@ -12,7 +12,7 @@ import (
 
 func TestPolicyReload(t *testing.T) {
 	auth := authFile(t, "a:old")
-	list := allowListFile(t, "old.test:443")
+	list := allowListFile(t, `{"a":{"old.test":{"ports":[443]}}}`)
 	link := filepath.Join(t.TempDir(), "users")
 	if err := os.Symlink(auth, link); err != nil {
 		t.Fatal(err)
@@ -55,22 +55,36 @@ func TestPolicyReload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(list, "malformed")
+	write(list, `{"new.test":{"ports":[443]}}`) // An unscoped rule must not grant access to everyone.
 	if p.Reload() == nil {
 		t.Fatal("accepted broken allow list")
 	}
 	check("a:old", "old.test", 501)
 	check("b:new", "old.test", 407)
 
-	write(list, "new.test:443")
+	// The Secret can rotate before the ConfigMap. A stale rule must not
+	// prevent revocation or grant the new user the old user's access.
+	write(list, `{"a":{"old.test":{"ports":[443]}}}`)
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	check("a:old", "old.test", 407)
+	check("b:new", "old.test", 403)
+
+	write(list, `{"b":{"new.test":{"ports":[443]}}}`)
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	check("a:old", "old.test", 407)
 	check("b:new", "old.test", 403)
 	check("b:new", "new.test", 501)
+	write(list, `{"b":{"new.test":{"all":true,"ports":[443]}}}`)
+	if p.Reload() == nil {
+		t.Fatal("accepted both all and ports")
+	}
+	check("b:new", "new.test", 501)
 	write(link, "")
-	write(list, "")
+	write(list, "{}")
 	if p.Reload() == nil {
 		t.Fatal("accepted empty credentials")
 	}
@@ -83,7 +97,7 @@ func TestPolicyReload(t *testing.T) {
 }
 
 func TestConcurrentReload(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "example.com:443")})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"anonymous":{"example.com":{"ports":[443]}}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}

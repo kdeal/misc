@@ -33,7 +33,7 @@ func authenticatedProxyURL(t *testing.T, p *Proxy) *url.URL {
 }
 
 func TestProxyAuth(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, ""), Auth: authFile(t, "alice:secret\r\nbob:pass:word")})
+	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "{}"), Auth: authFile(t, "alice:secret\r\nbob:pass:word")})
 	if err != nil {
 		t.Fatal(err)
 	}

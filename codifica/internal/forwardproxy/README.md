@@ -105,37 +105,80 @@ AllowList: list})` and call `Reload()` to refresh the policy.
 
 ## Destination allow list
 
-Run `go run ./cmd/forwardproxy -allow-list ./allowed-hosts.txt` to restrict
-HTTP and CONNECT destinations. For example:
+Use both files to restrict HTTP and CONNECT destinations per user.
 
-```text
-# Allow example.com only on these ports
-example.com:80,443
-# Explicitly allow all ports
-api.example.com:*
+```sh
+go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.json
 ```
 
-Each line must contain `hostname:ports`;
-surrounding whitespace, blank lines, and full-line `#` comments are accepted.
-Matching ignores hostname case and a trailing dot. Specify one numeric port or a
-comma-separated list of numeric ports (1–65535), such as `example.com:80,443`.
-Use `hostname:*` to explicitly allow all ports. Bare hostnames, empty port-list
-items, whitespace within a port list, and mixing `*` with numeric ports are invalid.
-HTTP URLs without an explicit port use port 80; CONNECT requires an explicit
-port. Ports match numerically, so leading zeros do not affect matching. Entries
-do not include subdomains automatically. URLs, hostname wildcards, and IP literals are
-invalid entries. An unreadable or invalid file prevents startup; an empty file
-denies all destinations. Requests to unlisted hosts receive 403. Without the flag,
-all valid hostname destinations remain allowed.
+The top-level JSON keys are usernames. Each user has a map of
+domains to port rules. In this example both users can reach `example.com` on
+port 443. Only `alice` can reach it on port 80. Only `bob` can reach
+`api.example.com`, on any port.
+
+```json
+{
+  "alice": {
+    "example.com": {"ports": [80, 443]}
+  },
+  "bob": {
+    "example.com": {"ports": [443]},
+    "api.example.com": {"all": true}
+  }
+}
+```
+
+- Each domain requires exactly one field. Use `{"ports": [443]}` for selected
+  ports or `{"all": true}` for every port. Combining `all` and `ports` is invalid,
+  even if the list is empty. Unknown fields and `"all": false` are invalid.
+- Ports must be integers from 1 to 65535. An empty `ports` array allows no
+  ports. HTTP defaults to port 80. CONNECT requires
+  an explicit port. Request ports match numerically, including leading zeros.
+- Domain matching ignores case and a trailing dot. List subdomains separately.
+  URLs, wildcard domains and IP literals are invalid. Two distinct keys such
+  as `example.com` and `EXAMPLE.COM.` cannot identify the same domain for one user.
+- Usernames match exactly, including case and spaces. A missing user or
+  an empty domain map grants no access. Rules for absent accounts are inactive, so you
+  can revoke credentials independently of allow-list updates. Remove stale
+  rules before reusing a username.
+
+For local testing, you can omit `-auth-file` only when listening on a literal
+loopback IP such as `127.0.0.1` or `::1`. All requests then use the `anonymous`
+entry, regardless of any proxy credentials sent by the client.
+
+```json
+{
+  "anonymous": {
+    "example.com": {"ports": [80, 443]}
+  }
+}
+```
+
+If the allow list omits `anonymous`, enforcement blocks all such requests.
+With `-auth-file`, missing or invalid credentials always receive 407. The
+proxy never falls back to anonymous access after an authentication failure.
+
+Use `{}` to deny all destinations in either mode. Missing permissions yield
+403 in enforcement mode. Omitting `-allow-list` allows all valid hostnames.
+Go matches the `ports` and `all` field names case-insensitively. For repeated
+JSON keys, the last value replaces the earlier value, including any nested
+rules. Every value must decode to its expected type. An unreadable file,
+empty file, comments or `null` prevent startup. A failed reload leaves the
+last valid policy in effect.
+
+When upgrading, convert line-based rules to JSON. In Kubernetes, keep
+`username:password` lines in the Secret. Update the proxy image and the
+ConfigMap together. Set `allowed-hosts: '{}'` in the ConfigMap to start
+with no access.
 
 Hostname validation runs before allow-list evaluation. Invalid hostnames and IP
 literals are rejected without producing allow-list miss logs.
-Every allow-list miss for a valid hostname is logged at warning level with the destination hostname,
+Every allow-list miss for a valid hostname is logged at warning level with the username, destination hostname,
 port, request method, client address, and evaluation mode, whether or not it is blocked.
 To evaluate a list without enforcing it, run:
 
 ```sh
-go run ./cmd/forwardproxy -allow-list ./allowed-hosts.txt -evaluate
+go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.json -evaluate
 ```
 
 `-evaluate` requires `-allow-list`. It allows unlisted hostnames through but still
