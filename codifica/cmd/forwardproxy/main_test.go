@@ -9,7 +9,7 @@ import (
 
 func TestConfig(t *testing.T) {
 	c, err := parseConfig(nil)
-	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica" || c.publicOnly || !c.watch {
+	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica-forwardproxy" || c.publicOnly || !c.watch {
 		t.Fatalf("unexpected defaults: %+v, %v", c, err)
 	}
 	for _, args := range []string{

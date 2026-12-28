@@ -22,7 +22,7 @@ Run the forward proxy inside Kubernetes with a dedicated service account
 that can create TokenReviews. The proxy verifies a client service account
 token on every HTTP request and HTTPS CONNECT handshake. Clients send
 `Proxy-Authorization: Bearer <token>` with a token projected for the
-`codifica` audience. This applies even on loopback. The admin listener
+`codifica-forwardproxy` audience. This applies even on loopback. The admin listener
 serves unauthenticated health checks and metrics. Keep both listeners private.
 
 ```sh

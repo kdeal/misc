@@ -126,11 +126,11 @@ func TestTokenReviewFailures(t *testing.T) {
 		want   int
 	}{
 		{"rejected", 201, `{"authenticated":false}`, 407},
-		{"non service account", 201, `{"authenticated":true,"user":{"username":"admin"},"audiences":["codifica"]}`, 407},
-		{"malformed identity", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount::alice"},"audiences":["codifica"]}`, 407},
-		{"wrong audience", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"},"audiences":["api"]}`, 407},
+		{"non service account", 201, `{"authenticated":true,"user":{"username":"admin"},"audiences":["codifica-forwardproxy"]}`, 407},
+		{"malformed identity", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount::alice"},"audiences":["codifica-forwardproxy"]}`, 407},
+		{"wrong audience", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"},"audiences":["codifica"]}`, 407},
 		{"missing audience", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"}}`, 407},
-		{"review error", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"},"audiences":["codifica"],"error":"private"}`, 407},
+		{"review error", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"},"audiences":["codifica-forwardproxy"],"error":"private"}`, 407},
 		{"forbidden", 403, `"private"`, 503},
 		{"unavailable", 503, `"private"`, 503},
 		{"malformed response", 201, `bad-json`, 503},
@@ -145,7 +145,7 @@ func TestTokenReviewFailures(t *testing.T) {
 				w.WriteHeader(tc.status)
 				fmt.Fprintf(w, `{"status":%s}`, tc.body)
 			})
-			p, err := newProxy(Config{Audience: "codifica", AllowList: allowListFile(t, "{}"), Evaluate: true}, dir)
+			p, err := newProxy(Config{Audience: "codifica-forwardproxy", AllowList: allowListFile(t, "{}"), Evaluate: true}, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -169,9 +169,9 @@ func TestReviewerRotation(t *testing.T) {
 		if r.Header.Get("Authorization") != want {
 			t.Error("stale reviewer credential")
 		}
-		fmt.Fprintf(w, `{"status":{"authenticated":true,"user":{"username":%q},"audiences":["codifica"]}}`, testUser)
+		fmt.Fprintf(w, `{"status":{"authenticated":true,"user":{"username":%q},"audiences":["codifica-forwardproxy"]}}`, testUser)
 	})
-	p, err := newProxy(Config{Audience: "codifica"}, dir)
+	p, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestReviewerRotation(t *testing.T) {
 	if calls.Load() != 2 {
 		t.Error("expected one review per request with available reviewer credentials")
 	}
-	if _, err := newProxy(Config{Audience: "codifica"}, dir); err == nil {
+	if _, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir); err == nil {
 		t.Error("accepted missing reviewer token")
 	}
 }
@@ -207,7 +207,7 @@ func TestReviewerRequiresClusterTrust(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newProxy(Config{Audience: "codifica"}, dir); err == nil {
+	if _, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir); err == nil {
 		t.Error("accepted invalid CA")
 	}
 }
@@ -220,7 +220,7 @@ func TestCloseCancelsTokenReview(t *testing.T) {
 		<-release
 	})
 	defer close(release)
-	p, err := newProxy(Config{Audience: "codifica"}, dir)
+	p, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

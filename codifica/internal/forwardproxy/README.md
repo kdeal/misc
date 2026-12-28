@@ -28,7 +28,7 @@ access to the admin listener restricted to probes and monitoring.
 
 ```sh
 forwardproxy -listen :8081 -admin-listen :8082 -public-only \
-  -token-audience codifica -allow-list /etc/codifica/config/allowed-hosts
+  -token-audience codifica-forwardproxy -allow-list /etc/codifica/config/allowed-hosts
 ```
 
 Defaults are `127.0.0.1:8081` and `127.0.0.1:8082`. Both servers limit
@@ -52,7 +52,7 @@ standard service account mount at `/var/run/secrets/kubernetes.io/serviceaccount
 It verifies the API server using `ca.crt` and rereads its own `token` on every
 review to pick up rotation. This reviewer token is for the Kubernetes API.
 Client tokens must have a separate audience matching `-token-audience`
-(default `codifica`). Choose a dedicated audience for each trust boundary.
+(default `codifica-forwardproxy`). Choose a dedicated audience for each trust boundary.
 
 ### Client setup
 
@@ -67,7 +67,7 @@ volumes:
   projected:
     sources:
     - serviceAccountToken:
-        audience: codifica
+        audience: codifica-forwardproxy
         expirationSeconds: 3600
         path: token
 containers:
