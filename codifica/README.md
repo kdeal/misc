@@ -16,52 +16,34 @@ The website listens on `127.0.0.1:8080`, configured in `cmd/web/main.go`.
 Routes: `/` (HTML) and `/healthz` (liveness). SIGINT/SIGTERM trigger graceful
 shutdown with a ten-second deadline.
 
-Run the forward proxy separately:
+## Forward proxy
+
+Run the forward proxy inside Kubernetes with a dedicated service account
+that can create TokenReviews. The proxy verifies a client service account
+token on every HTTP request and HTTPS CONNECT handshake. Clients send
+`Proxy-Authorization: Bearer <token>` with a token projected for the
+`codifica` audience. This applies even on loopback. The admin listener
+serves unauthenticated health checks and metrics. Keep both listeners private.
 
 ```sh
-go run ./cmd/forwardproxy
-curl --proxy http://127.0.0.1:8081 http://example.com
-curl --proxy http://127.0.0.1:8081 https://example.com
-curl http://127.0.0.1:8082/healthz
+go run ./cmd/forwardproxy -listen :8081 -admin-listen :8082 -public-only \
+  -allow-list /etc/codifica/config/allowed-hosts
 ```
 
-The proxy defaults to `-listen 127.0.0.1:8081` and `-admin-listen 127.0.0.1:8082`. It forwards HTTP and
-supports HTTPS CONNECT tunnels. Only hostname destinations are allowed; literal
-IP addresses are rejected. Hostnames resolving to private or loopback addresses
-are allowed by default. Use `-public-only` to block these at dial time. Keep both listeners private. Shutdown
-closes active tunnels as well as ordinary HTTP connections.
-
-To require Basic authentication for HTTP and CONNECT, put one `username:password`
-pair per line in a private file and start the proxy with `-auth-file /path/to/credentials`.
-This flag is required unless the proxy binds to a literal loopback IP. The admin health
-check stays unauthenticated. See the [setup and curl examples](internal/forwardproxy/README.md#authentication).
-
-To restrict destinations, pass `-allow-list ./allowed-hosts.json`. List
-each username once. Each domain requires exactly one
-field, either `ports` with an array of port numbers or `all` set to `true`.
-Combining both fields is invalid.
+Key the JSON allow list by the full Kubernetes service account username.
 
 ```json
 {
-  "alice": {
-    "example.com": {"ports": [80, 443]}
-  },
-  "bob": {
-    "example.com": {"ports": [443]},
-    "api.example.com": {"all": true}
+  "system:serviceaccount:devenv:builder": {
+    "example.com": {"ports": [443]}
   }
 }
 ```
 
-For local testing without `-auth-file`, bind to a literal loopback IP and use
-`{"anonymous": {"example.com": {"ports": [443]}}}`. With `-auth-file`, missing
-or invalid credentials always receive 407. In either mode, `{}` denies all destinations.
-HTTP and CONNECT requests without a matching rule receive 403. Add `-evaluate`
-to log misses without blocking them. Invalid JSON or rules prevent startup.
-The proxy watches configured access files for changes. A failed reload keeps
-the last valid rules. Use `-watch=false` for startup-only loading.
-Without the allow-list flag, all valid hostnames remain allowed. See the
-[forward proxy documentation](internal/forwardproxy/README.md) for file syntax.
+Use `{}` to deny all destinations. Without `-allow-list`, any verified
+service account can request any valid hostname. See the [proxy setup
+guide](internal/forwardproxy/README.md) for RBAC, token projection, client
+examples and policy reloads.
 
 ## ChatGPT subscription sign-in
 
@@ -107,8 +89,7 @@ go build -o bin/web ./cmd/web
 
 Introduce shared domain packages only when real behavior needs them, not a
 generic framework up front.
-Listener TLS, fine-grained access control, and upstream
-routing are not yet implemented. Both forward proxy listeners use a 10-second header timeout
+Listener TLS and upstream routing are not yet implemented. Both forward proxy listeners use a 10-second header timeout
 and a 90-second idle timeout.
 
 ## Check

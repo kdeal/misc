@@ -2,7 +2,6 @@ package forwardproxy
 
 import (
 	"bytes"
-	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -24,22 +23,18 @@ func scrape(t *testing.T, p *Proxy) string {
 }
 
 func TestConcurrentReloadPreservesNewUserCount(t *testing.T) {
-	path := authFile(t, "alice:old")
-	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "{}")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
-	if err := os.WriteFile(path, []byte("bob:new"), 0600); err != nil {
+	path := allowListFile(t, `{"system:serviceaccount:dev:alice":{}}`)
+	p := testProxy(t, Config{AllowList: path})
+	if err := os.WriteFile(path, []byte(`{"system:serviceaccount:dev:bob":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	// Every caller reloads the new account and immediately uses it. Later
 	// publications must retain requests counted against earlier snapshots.
 	handler := p.Handler()
-	request := func(pair string) int {
-		r := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
-		r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(pair)))
+	request := func(token string) int {
+		r := proxyRequest(http.MethodGet, "http://example.com/")
+		r.Header.Set("Proxy-Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w.Code
@@ -54,17 +49,17 @@ func TestConcurrentReloadPreservesNewUserCount(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if got := request("bob:new"); got != http.StatusForbidden {
+			if got := request("bob-token"); got != http.StatusForbidden {
 				t.Errorf("expected allow-list denial after authentication, got %d", got)
 			}
 		})
 	}
 	close(start)
 	wg.Wait()
-	if got := request("alice:old"); got != http.StatusProxyAuthRequired {
-		t.Errorf("revoked credentials returned %d", got)
+	if got := request("alice-token"); got != http.StatusForbidden {
+		t.Errorf("removed account returned %d", got)
 	}
-	want := fmt.Sprintf("codifica_proxy_user_requests_total{user=\"bob\"} %d\n", callers)
+	want := fmt.Sprintf("codifica_proxy_user_requests_total{user=\"system:serviceaccount:dev:bob\"} %d\n", callers)
 	if metrics := scrape(t, p); !strings.Contains(metrics, want) {
 		t.Errorf("missing %q in metrics:\n%s", want, metrics)
 	}
@@ -76,16 +71,12 @@ func TestUserMetricsAndLogging(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
 
-	path := authFile(t, "alice:private\nbob:secret")
-	p, err := NewWithFiles(Files{Auth: path, AllowList: allowListFile(t, "{}")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	path := allowListFile(t, `{"system:serviceaccount:dev:alice":{},"system:serviceaccount:dev:bob":{}}`)
+	p := testProxy(t, Config{AllowList: path})
 
-	for _, pair := range []string{"alice:private", "unverified:wrong"} {
-		r := httptest.NewRequest(http.MethodGet, "http://dest.example/path?token=hidden", nil)
-		r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(pair)))
+	for _, token := range []string{"alice-token", "unverified-token"} {
+		r := proxyRequest(http.MethodGet, "http://dest.example/path?token=hidden")
+		r.Header.Set("Proxy-Authorization", "Bearer "+token)
 		r.Header.Set("Authorization", "Bearer upstream")
 		p.Handler().ServeHTTP(httptest.NewRecorder(), r)
 	}
@@ -98,15 +89,15 @@ func TestUserMetricsAndLogging(t *testing.T) {
 	if rotate("") == nil {
 		t.Fatal("invalid update accepted")
 	}
-	if err := rotate("alice:changed\na\"b\\c:secret"); err != nil {
+	if err := rotate(`{"system:serviceaccount:dev:alice":{},"system:serviceaccount:dev:carol":{}}`); err != nil {
 		t.Fatal(err)
 	}
 	metrics := scrape(t, p)
 	for _, line := range []string{
 		"codifica_proxy_requests_total 2", "codifica_proxy_auth_failures_total 1",
 		"codifica_proxy_reload_failures_total 1", "codifica_proxy_active_tunnels 0",
-		`codifica_proxy_user_requests_total{user="alice"} 1`,
-		`codifica_proxy_user_requests_total{user="a\"b\\c"} 0`,
+		`codifica_proxy_user_requests_total{user="system:serviceaccount:dev:alice"} 1`,
+		`codifica_proxy_user_requests_total{user="system:serviceaccount:dev:carol"} 0`,
 	} {
 		if !strings.Contains(metrics, line+"\n") {
 			t.Errorf("missing %q in %s", line, metrics)
@@ -115,12 +106,12 @@ func TestUserMetricsAndLogging(t *testing.T) {
 	if strings.Contains(metrics, "bob") || strings.Contains(metrics, "dest.example") {
 		t.Error("unexpected label retained")
 	}
-	for _, field := range []string{"user=alice", "host=dest.example", "port=80", "proxy authentication failed"} {
+	for _, field := range []string{"user=system:serviceaccount:dev:alice", "host=dest.example", "port=80", "proxy authentication failed"} {
 		if !strings.Contains(logs.String(), field) {
 			t.Errorf("missing log field %q", field)
 		}
 	}
-	for _, sensitive := range []string{"private", "secret", "unverified", "Basic ", "upstream", "hidden", "/path"} {
+	for _, sensitive := range []string{"private", "secret", "unverified", "Bearer ", "alice-token", "upstream", "hidden", "/path"} {
 		if strings.Contains(logs.String()+metrics, sensitive) {
 			t.Errorf("exposed %q", sensitive)
 		}

@@ -82,8 +82,8 @@ func (config allowListConfig) compile() (allowList, error) {
 	}
 	list := make(allowList, len(config))
 	for user, domains := range config {
-		if !validUsername(user) {
-			return nil, errors.New("invalid username")
+		if !validServiceAccount(user) {
+			return nil, errors.New("expected system:serviceaccount:<namespace>:<name>")
 		}
 		if domains == nil {
 			return nil, fmt.Errorf("expected a domain map for %q", user)

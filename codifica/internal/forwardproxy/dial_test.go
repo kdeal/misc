@@ -27,8 +27,7 @@ func TestPublicIP(t *testing.T) {
 }
 
 func TestRestrictedDial(t *testing.T) {
-	p := New()
-	defer p.Close()
+	p := testProxy(t, Config{})
 	p.RestrictToPublicIPs()
 	server := httptest.NewServer(p.Handler())
 	defer server.Close()
@@ -39,6 +38,7 @@ func TestRestrictedDial(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		req.Header.Set("Proxy-Authorization", "Bearer alice-token")
 		req.Host = "localhost:12345"
 		if method == http.MethodGet {
 			req.URL.Opaque = "http://" + req.Host + "/"

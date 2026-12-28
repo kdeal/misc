@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
@@ -26,85 +27,47 @@ func openAccessFile(path string) (*os.File, error) {
 	return file, nil
 }
 
-// Files selects the access controls applied together to each request.
-// An omitted path disables that control. An empty allow list denies everything.
-type Files struct {
-	Auth, AllowList string
-	Evaluate        bool
+// Config applies the same Kubernetes token audience to every request.
+type Config struct {
+	Audience  string
+	AllowList string
+	Evaluate  bool
 }
 
 type policy struct {
-	users     map[string]account
+	requests  map[string]*atomic.Uint64
 	allowList allowList
 }
 
-// NewWithFiles validates all configured files before returning a usable proxy.
-func NewWithFiles(files Files) (*Proxy, error) {
-	if files.Evaluate && files.AllowList == "" {
-		return nil, errors.New("evaluation requires an allow list")
+func (c Config) load(previous map[string]*atomic.Uint64) (*policy, error) {
+	if c.AllowList == "" {
+		if c.Evaluate {
+			return nil, errors.New("evaluation requires an allow list")
+		}
+		return &policy{}, nil
 	}
-	current, err := files.load(nil)
+	list, err := loadAllowList(c.AllowList)
 	if err != nil {
 		return nil, err
 	}
-	p := New()
-	p.files = files
-	p.policy.Store(current)
-	return p, nil
+	// Only configured accounts get a metric, even in evaluation mode.
+	requests := make(map[string]*atomic.Uint64, len(list))
+	for user := range list {
+		counter := previous[user]
+		if counter == nil {
+			counter = new(atomic.Uint64)
+		}
+		requests[user] = counter
+	}
+	return &policy{requests: requests, allowList: list}, nil
 }
 
-func (f Files) load(previous map[string]account) (*policy, error) {
-	var next policy
-	var err error
-	// Kubernetes publishes a projected volume by swapping its ..data symlink.
-	// If it swaps between reads, the credentials path will point to a different
-	// file after loading the destinations, even when its contents are unchanged.
-	var before os.FileInfo
-	if f.Auth != "" && f.AllowList != "" {
-		before, err = os.Stat(f.Auth)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if f.Auth != "" {
-		next.users, err = loadProxyUsers(f.Auth, previous)
-		if err != nil {
-			return nil, fmt.Errorf("load proxy credentials: %w", err)
-		}
-	}
-	if f.AllowList != "" {
-		next.allowList, err = loadAllowList(f.AllowList)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if before != nil {
-		if err := checkGeneration(f.Auth, before); err != nil {
-			return nil, err
-		}
-	}
-	return &next, nil
-}
-
-func checkGeneration(path string, before os.FileInfo) error {
-	after, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) || before.Size() != after.Size() {
-		return errors.New("credentials changed while loading access rules")
-	}
-	return nil
-}
-
-// Reload reopens both paths so Kubernetes volume symlink swaps are observed.
-// Concurrent reloads serialize from reading the previous counters through
-// publishing the new policy. Requests continue using the current snapshot.
-// A failed read or validation leaves the entire previous policy in effect.
+// Reload atomically replaces the allow list after validation. Serialize
+// reloads so accounts retained across updates keep their request counters.
 func (p *Proxy) Reload() error {
 	p.reloadMu.Lock()
 	defer p.reloadMu.Unlock()
-	next, err := p.files.load(p.policy.Load().users)
+	next, err := p.config.load(p.policy.Load().requests)
 	if err != nil {
 		p.reloadFailures.Add(1)
 		return err

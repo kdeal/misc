@@ -12,11 +12,28 @@ Keep both listeners private. HTTP upgrades are unsupported. Use CONNECT for tunn
 
 ## Shared deployments
 
-Use `-listen :8081 -admin-listen :8082 -auth-file /auth/users -public-only` on a
-protected network. Defaults are `127.0.0.1:8081` and `127.0.0.1:8082`. Only a
-literal loopback proxy address can omit `-auth-file`. Restrict admin access
-separately. Both servers limit header reads to 10 seconds and idle keep-alive
-connections to 90 seconds. These limits do not cap a CONNECT tunnel's lifetime.
+Run Codifica inside the cluster. Use a dedicated proxy service account and
+a ClusterRoleBinding to a ClusterRole with only the following rule.
+
+```yaml
+rules:
+- apiGroups: ["authentication.k8s.io"]
+  resources: ["tokenreviews"]
+  verbs: ["create"]
+```
+
+Allow the proxy to reach the Kubernetes API over HTTPS. Check whether your
+network policy applies before or after Service address translation. Keep
+access to the admin listener restricted to probes and monitoring.
+
+```sh
+forwardproxy -listen :8081 -admin-listen :8082 -public-only \
+  -token-audience codifica -allow-list /etc/codifica/config/allowed-hosts
+```
+
+Defaults are `127.0.0.1:8081` and `127.0.0.1:8082`. Both servers limit
+header reads to 10 seconds and idle keep-alive connections to 90 seconds.
+These limits do not cap a CONNECT tunnel's lifetime.
 
 `-public-only` checks each resolved address immediately before connecting for
 HTTP and CONNECT. It blocks loopback, private, link-local, shared, multicast
@@ -26,41 +43,69 @@ well. This check cannot identify internal services using public IP space.
 
 ## Authentication
 
-Pass `-auth-file` to require Basic authentication on the forward proxy. Store one
-plaintext `username:password` pair per line in a private file outside the repository
-(mode `0600`). For example, a file for two users could contain
+Service account authentication is mandatory on every proxy listener, even
+on loopback. Remove the old `-auth-file` flag and credentials Secret mount.
+Basic authentication and anonymous access are unsupported.
 
-```text
-alice:replace-with-alices-password
-bob:replace-with-bobs-password
+The proxy uses `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT` and the
+standard service account mount at `/var/run/secrets/kubernetes.io/serviceaccount`.
+It verifies the API server using `ca.crt` and rereads its own `token` on every
+review to pick up rotation. This reviewer token is for the Kubernetes API.
+Client tokens must have a separate audience matching `-token-audience`
+(default `codifica`). Choose a dedicated audience for each trust boundary.
+
+### Client setup
+
+Project a short-lived token into the client pod. Clients need no TokenReview
+permissions. This example uses the `builder` service account in the client's
+namespace. Add the volume and mount to the existing Pod spec.
+
+```yaml
+serviceAccountName: builder
+volumes:
+- name: codifica-token
+  projected:
+    sources:
+    - serviceAccountToken:
+        audience: codifica
+        expirationSeconds: 3600
+        path: token
+containers:
+- name: client
+  volumeMounts:
+  - name: codifica-token
+    mountPath: /var/run/codifica
+    readOnly: true
 ```
 
-Usernames are case-sensitive and must be unique. The first colon separates the
-username from the password. Both fields must contain a non-whitespace character.
-Spaces are significant and control characters are invalid. An unreadable or
-empty file, a blank or invalid line, or a duplicate username prevents startup.
-The proxy watches both access files by default.
+Send exactly one `Proxy-Authorization: Bearer <token>` header for HTTP and
+for the CONNECT handshake. Reread the token after kubelet rotates it. Use a
+client that supports custom proxy headers. For example, curl can take the
+header on stdin to keep the token out of process arguments.
 
 ```sh
-go run ./cmd/forwardproxy -auth-file "$HOME/.config/codifica/proxy-credentials"
+printf 'Proxy-Authorization: Bearer %s\n' "$(cat /var/run/codifica/token)" | \
+  curl --proxy http://codifica.codifica.svc:8081 --proxy-header @- https://example.com/
 ```
 
-For a user named `alice`, run these commands in another terminal. curl prompts
-for the proxy password.
+The proxy listener itself has no TLS. Even with HTTPS destinations the proxy
+header travels before the CONNECT tunnel starts. Protect the client-to-proxy
+hop with a trusted private transport. Never send the default Kubernetes API
+token to the proxy.
 
-```sh
-curl --proxy http://127.0.0.1:8081 --proxy-user alice http://example.com
-curl --proxy http://127.0.0.1:8081 --proxy-user alice https://example.com
-```
+### Verification and failures
 
-HTTP and CONNECT requests with missing or invalid `Proxy-Authorization` receive
-`407 Proxy Authentication Required` before destination checks, even with
-`-evaluate`. The proxy strips proxy credentials and preserves the destination's
-`Authorization` header. Without `-auth-file`, authentication is disabled.
-The separate admin listener serves `GET /healthz` without credentials.
+Each HTTP request or CONNECT handshake performs a fresh
+`authentication.k8s.io/v1` TokenReview with a five-second timeout. Codifica
+requires a positive review, the requested audience in the response and a
+canonical `system:serviceaccount:<namespace>:<name>` identity. Only the
+reviewed identity selects rules. The proxy strips proxy credentials before
+forwarding and preserves the origin's `Authorization` header.
 
-The listeners have no TLS. Basic credentials travel unencrypted to the proxy,
-even when CONNECT establishes an HTTPS tunnel. Use only a trusted connection.
+Missing or rejected credentials return 407 with a Bearer challenge, even in
+evaluation mode. Review transport and API failures return 503. A denied
+destination returns 403. Established CONNECT tunnels are not reauthenticated.
+The admin endpoints require no token.
 
 ## Monitoring
 
@@ -70,21 +115,19 @@ including authentication failures. `codifica_proxy_auth_failures_total` and
 `codifica_proxy_reload_failures_total` count rejected credentials and failed
 reloads. `codifica_proxy_active_tunnels` counts currently tracked CONNECT tunnels.
 
-`codifica_proxy_user_requests_total{user="alice"}` counts authenticated requests
-before destination checks. Usernames must be valid UTF-8. Counters survive
-password rotation and disappear when the username is removed. Only configured
-usernames are labels. Use structured logs for per-user destination usage. They
-record the verified username, destination host and port, method and client for
-valid destinations. Authentication failures log the client address only.
-Protect access to these logs and metrics.
+`codifica_proxy_user_requests_total{user="system:serviceaccount:devenv:builder"}`
+counts verified requests before destination checks. Only identities configured
+in the allow list get per-account metrics. Their counters survive allow-list
+reloads and token rotation, and disappear when an identity is removed. Logs
+include the reviewed identity and requested destination. Keep logs and
+metrics private.
 
-## Rotating credentials and destinations
+## Reloading destinations
 
-Both access files must be regular files. Symlinks to regular files are
-supported. The Linux command uses inotify to watch ordinary symlinks and
-their targets. It rebuilds the watches before each reload, including after
-a queue overflow, so switching a link also changes which target it tracks.
-A lost watch or a failure to reestablish coverage stops the proxy for restart.
+The allow list must be a regular file or a symlink to one. The Linux
+command uses inotify to watch symlinks and their targets. It rebuilds
+watches before each reload and after queue overflow. Losing watch coverage
+stops the proxy for restart.
 
 A write, replacement, removal or Kubernetes `..data` swap triggers a reload
 after 100 ms of quiet. Continuous edits can delay it for up to one second
@@ -93,35 +136,21 @@ There is no periodic read. Use `-watch=false` for startup-only loading.
 
 Mount directories without `subPath`. The watcher tracks the projection root
 even for nested keys. Allow time for Kubernetes to project each volume.
-Separate volumes may update at different times. For related changes, project
-both keys from one Secret in one volume. If a generation changes during the
-read, the swap event triggers another reload.
-
-Each request uses one snapshot. A read or validation failure logs an error
-and keeps both previous files in effect, including previous passwords, until
-another change succeeds. An empty allow list is valid and denies all
-destinations in enforcement mode. Existing tunnels are unaffected. Library callers use `NewWithFiles(Files{Auth: path,
-AllowList: list})` and call `Reload()` to refresh the policy.
+Each request uses one policy snapshot. A failed update keeps the previous
+rules until a valid update arrives. Existing tunnels are unaffected.
+`-watch=false` has no effect on reviewer token rotation.
 
 ## Destination allow list
 
-Use both files to restrict HTTP and CONNECT destinations per user.
-
-```sh
-go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.json
-```
-
-The top-level JSON keys are usernames. Each user has a map of
-domains to port rules. In this example both users can reach `example.com` on
-port 443. Only `alice` can reach it on port 80. Only `bob` can reach
-`api.example.com`, on any port.
+Use the exact Kubernetes username returned by TokenReview. For example,
+two accounts named `builder` in different namespaces can have different access.
 
 ```json
 {
-  "alice": {
+  "system:serviceaccount:devenv:builder": {
     "example.com": {"ports": [80, 443]}
   },
-  "bob": {
+  "system:serviceaccount:ci:builder": {
     "example.com": {"ports": [443]},
     "api.example.com": {"all": true}
   }
@@ -137,39 +166,20 @@ port 443. Only `alice` can reach it on port 80. Only `bob` can reach
 - Domain matching ignores case and a trailing dot. List subdomains separately.
   URLs, wildcard domains and IP literals are invalid. Two distinct keys such
   as `example.com` and `EXAMPLE.COM.` cannot identify the same domain for one user.
-- Usernames match exactly, including case and spaces. A missing user or
-  an empty domain map grants no access. Rules for absent accounts are inactive, so you
-  can revoke credentials independently of allow-list updates. Remove stale
-  rules before reusing a username.
+- An omitted service account or an empty domain map grants no access.
+  Rules follow the namespace and name. Remove stale rules before reusing
+  a service account name.
 
-For local testing, you can omit `-auth-file` only when listening on a literal
-loopback IP such as `127.0.0.1` or `::1`. All requests then use the `anonymous`
-entry, regardless of any proxy credentials sent by the client.
-
-```json
-{
-  "anonymous": {
-    "example.com": {"ports": [80, 443]}
-  }
-}
-```
-
-If the allow list omits `anonymous`, enforcement blocks all such requests.
-With `-auth-file`, missing or invalid credentials always receive 407. The
-proxy never falls back to anonymous access after an authentication failure.
-
-Use `{}` to deny all destinations in either mode. Missing permissions yield
-403 in enforcement mode. Omitting `-allow-list` allows all valid hostnames.
+Use `{}` to deny all destinations in enforcement mode. Missing permissions
+yield 403. Omitting `-allow-list` allows all valid hostnames.
 Go matches the `ports` and `all` field names case-insensitively. For repeated
 JSON keys, the last value replaces the earlier value, including any nested
 rules. Every value must decode to its expected type. An unreadable file,
 empty file, comments or `null` prevent startup. A failed reload leaves the
 last valid policy in effect.
 
-When upgrading, convert line-based rules to JSON. In Kubernetes, keep
-`username:password` lines in the Secret. Update the proxy image and the
-ConfigMap together. Set `allowed-hosts: '{}'` in the ConfigMap to start
-with no access.
+When upgrading, convert the old destination file to JSON. Set the ConfigMap
+entry to `allowed-hosts: '{}'` to start with no access.
 
 Hostname validation runs before allow-list evaluation. Invalid hostnames and IP
 literals are rejected without producing allow-list miss logs.
@@ -178,7 +188,7 @@ port, request method, client address, and evaluation mode, whether or not it is 
 To evaluate a list without enforcing it, run:
 
 ```sh
-go run ./cmd/forwardproxy -auth-file /auth/users -allow-list ./allowed-hosts.json -evaluate
+forwardproxy -allow-list ./allowed-hosts.json -evaluate
 ```
 
 `-evaluate` requires `-allow-list`. It allows unlisted hostnames through but still

@@ -1,23 +1,80 @@
 package forwardproxy
 
 import (
-	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
-func authFile(t *testing.T, contents string) string {
+const testUser = "system:serviceaccount:dev:alice"
+
+func reviewerDir(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "credentials")
-	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+	api := httptest.NewTLSServer(handler)
+	t.Cleanup(api.Close)
+	host, port, err := net.SplitHostPort(api.Listener.Addr().String())
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	t.Setenv("KUBERNETES_SERVICE_HOST", host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", port)
+	dir := t.TempDir()
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})
+	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), ca, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("reviewer\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func testProxy(t *testing.T, config Config) *Proxy {
+	t.Helper()
+	dir := reviewerDir(t, func(w http.ResponseWriter, r *http.Request) {
+		var review tokenReview
+		if r.Method != "POST" || r.URL.Path != reviewPath || r.Header.Get("Authorization") != "Bearer reviewer" ||
+			r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Proxy-Authorization") != "" ||
+			json.NewDecoder(r.Body).Decode(&review) != nil || review.Kind != "TokenReview" || review.APIVersion != "authentication.k8s.io/v1" ||
+			!slices.Equal(review.Spec.Audiences, []string{"test-proxy"}) {
+			t.Error("invalid TokenReview request")
+			w.WriteHeader(400)
+			return
+		}
+		user := map[string]string{
+			"alice-token": testUser,
+			"bob-token":   "system:serviceaccount:dev:bob",
+			"other-token": "system:serviceaccount:other:alice",
+			"carol-token": "system:serviceaccount:dev:carol",
+			"staff-token": "system:serviceaccount:dev:staff.member",
+		}[review.Spec.Token]
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"status":{"authenticated":%t,"user":{"username":%q},"audiences":["test-proxy"]}}`, user != "", user)
+	})
+	config.Audience = "test-proxy"
+	p, err := newProxy(config, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	return p
+}
+
+func proxyRequest(method, target string) *http.Request {
+	r := httptest.NewRequest(method, target, nil)
+	r.Header.Set("Proxy-Authorization", "Bearer alice-token")
+	return r
 }
 
 func authenticatedProxyURL(t *testing.T, p *Proxy) *url.URL {
@@ -28,85 +85,164 @@ func authenticatedProxyURL(t *testing.T, p *Proxy) *url.URL {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxyURL.User = url.UserPassword("alice", "pass:word")
 	return proxyURL
 }
 
-func TestProxyAuth(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, "{}"), Auth: authFile(t, "alice:secret\r\nbob:pass:word")})
+func TestServiceAccountAuth(t *testing.T) {
+	p := testProxy(t, Config{AllowList: allowListFile(t, "{}")})
+	for _, tc := range []struct {
+		headers []string
+		want    int
+	}{
+		{nil, 407}, {[]string{"Basic YTpi"}, 407}, {[]string{"Bearer"}, 407},
+		{[]string{"Bearer "}, 407}, {[]string{"Bearer bad token"}, 407},
+		{[]string{"Bearer unknown"}, 407}, {[]string{"Bearer alice-token", "Bearer alice-token"}, 407},
+		{[]string{"bEaReR alice-token"}, 403},
+	} {
+		for _, method := range []string{"GET", "CONNECT"} {
+			target := "http://example.com/"
+			if method == "CONNECT" {
+				target = "example.com:443"
+			}
+			r := httptest.NewRequest(method, target, nil)
+			r.Header.Set("Authorization", "Bearer alice-token")
+			for _, v := range tc.headers {
+				r.Header.Add("Proxy-Authorization", v)
+			}
+			w := httptest.NewRecorder()
+			p.Handler().ServeHTTP(w, r)
+			if w.Code != tc.want || (w.Header().Get("Proxy-Authenticate") == `Bearer realm="codifica"`) != (tc.want == 407) {
+				t.Errorf("%s: got %d, want %d with matching challenge", method, w.Code, tc.want)
+			}
+		}
+	}
+}
+
+func TestTokenReviewFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   int
+	}{
+		{"rejected", 201, `{"authenticated":false}`, 407},
+		{"non service account", 201, `{"authenticated":true,"user":{"username":"admin"},"audiences":["codifica"]}`, 407},
+		{"malformed identity", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount::alice"},"audiences":["codifica"]}`, 407},
+		{"wrong audience", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"},"audiences":["api"]}`, 407},
+		{"missing audience", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"}}`, 407},
+		{"review error", 201, `{"authenticated":true,"user":{"username":"system:serviceaccount:dev:alice"},"audiences":["codifica"],"error":"private"}`, 407},
+		{"forbidden", 403, `"private"`, 503},
+		{"unavailable", 503, `"private"`, 503},
+		{"malformed response", 201, `bad-json`, 503},
+		{"redirect", 307, `"private"`, 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := reviewerDir(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != reviewPath {
+					t.Error("followed redirect")
+				}
+				w.Header().Set("Location", "/redirect")
+				w.WriteHeader(tc.status)
+				fmt.Fprintf(w, `{"status":%s}`, tc.body)
+			})
+			p, err := newProxy(Config{Audience: "codifica", AllowList: allowListFile(t, "{}"), Evaluate: true}, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			w := httptest.NewRecorder()
+			p.Handler().ServeHTTP(w, proxyRequest("CONNECT", "example.com:443"))
+			if w.Code != tc.want || strings.Contains(w.Body.String(), "private") {
+				t.Errorf("got %d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestReviewerRotation(t *testing.T) {
+	var calls atomic.Int32
+	dir := reviewerDir(t, func(w http.ResponseWriter, r *http.Request) {
+		want := "Bearer reviewer"
+		if calls.Add(1) > 1 {
+			want = "Bearer rotated"
+		}
+		if r.Header.Get("Authorization") != want {
+			t.Error("stale reviewer credential")
+		}
+		fmt.Fprintf(w, `{"status":{"authenticated":true,"user":{"username":%q},"audiences":["codifica"]}}`, testUser)
+	})
+	p, err := newProxy(Config{Audience: "codifica"}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	handler := p.Handler()
-	token := func(pair string) string {
-		return base64.StdEncoding.EncodeToString([]byte(pair))
+	check := func(want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, proxyRequest("CONNECT", "example.com:443"))
+		if w.Code != want {
+			t.Errorf("got %d want %d", w.Code, want)
+		}
 	}
-	valid := "Basic " + token("alice:secret")
-	for _, tc := range []struct {
-		name    string
-		headers []string
-		want    int
-	}{
-		{"missing", nil, 407},
-		{"wrong scheme", []string{"Bearer " + token("alice:secret")}, 407},
-		{"bad encoding", []string{"Basic !!!"}, 407},
-		{"unknown username", []string{"Basic " + token("eve:secret")}, 407},
-		{"wrong password", []string{"Basic " + token("alice:wrong")}, 407},
-		{"another user's password", []string{"Basic " + token("bob:secret")}, 407},
-		{"username case mismatch", []string{"Basic " + token("Alice:secret")}, 407},
-		{"duplicate", []string{valid, valid}, 407},
-		{"first user blocked by allow list", []string{valid}, 403},
-		{"second user blocked by allow list", []string{"bAsIc " + token("bob:pass:word")}, 403},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, method := range []string{http.MethodGet, http.MethodConnect} {
-				target := "http://example.com/"
-				if method == http.MethodConnect {
-					target = "example.com:443"
-				}
-				r := httptest.NewRequest(method, target, nil)
-				r.Header.Set("Authorization", valid) // Origin credentials cannot authenticate to the proxy.
-				for _, header := range tc.headers {
-					r.Header.Add("Proxy-Authorization", header)
-				}
-				w := httptest.NewRecorder()
-				handler.ServeHTTP(w, r)
-				if w.Code != tc.want {
-					t.Errorf("%s: got %d, want %d", method, w.Code, tc.want)
-				}
-				wantChallenge := ""
-				if tc.want == http.StatusProxyAuthRequired {
-					wantChallenge = `Basic realm="codifica"`
-				}
-				if got := w.Header().Get("Proxy-Authenticate"); got != wantChallenge {
-					t.Errorf("%s: challenge = %q, want %q", method, got, wantChallenge)
-				}
-			}
-		})
+	check(501)
+	path := filepath.Join(dir, "token")
+	if err := os.WriteFile(path, []byte("rotated"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	w := httptest.NewRecorder()
-	p.AdminHandler().ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
-	if w.Code != http.StatusOK {
-		t.Errorf("admin health check returned %d", w.Code)
+	check(501)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check(503)
+	if calls.Load() != 2 {
+		t.Error("expected one review per request with available reviewer credentials")
+	}
+	if _, err := newProxy(Config{Audience: "codifica"}, dir); err == nil {
+		t.Error("accepted missing reviewer token")
 	}
 }
 
-func TestInvalidAuthFile(t *testing.T) {
-	for _, contents := range []string{
-		"", "secret", ":secret", "alice:", "alice:  ", "alice:secret\nbob:",
-		"alice:secret\nalice:other", "alice:secret\nalice:secret\n",
-		"alice:secret\n\r\n", "alice:secret\x00", "alice:secret\t",
-	} {
-		p, err := NewWithFiles(Files{Auth: authFile(t, contents)})
-		if err == nil || p != nil {
-			t.Fatal("accepted invalid credentials")
-		}
-		if strings.Contains(err.Error(), "secret") {
-			t.Fatal("error revealed credentials")
-		}
+func TestReviewerRequiresClusterTrust(t *testing.T) {
+	dir := reviewerDir(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected API request") })
+	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := NewWithFiles(Files{Auth: filepath.Join(t.TempDir(), "missing")}); err == nil {
-		t.Fatal("accepted missing file")
+	if _, err := newProxy(Config{Audience: "codifica"}, dir); err == nil {
+		t.Error("accepted invalid CA")
+	}
+}
+
+func TestCloseCancelsTokenReview(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	dir := reviewerDir(t, func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+	})
+	defer close(release)
+	p, err := newProxy(Config{Audience: "codifica"}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	done := make(chan int, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, proxyRequest("CONNECT", "example.com:443"))
+		done <- w.Code
+	}()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("review did not start")
+	}
+	p.Close()
+	select {
+	case got := <-done:
+		if got != 503 {
+			t.Errorf("got %d after cancellation", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("review continued after shutdown")
 	}
 }

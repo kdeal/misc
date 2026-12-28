@@ -63,17 +63,14 @@ func TestHTTPForwarding(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer upstream.Close()
-	p, err := NewWithFiles(Files{Auth: authFile(t, "alice:pass:word\r\n"), AllowList: allowListFile(t, `{"alice":{"LOCALHOST.":{"all":true}}}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	p := testProxy(t, Config{AllowList: allowListFile(t, `{"system:serviceaccount:dev:alice":{"LOCALHOST.":{"all":true}}}`)})
 	proxyURL := authenticatedProxyURL(t, p)
 	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	target := strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1) + "/hello?q=world"
 	req, _ := http.NewRequest(http.MethodPost, target, strings.NewReader("payload"))
+	req.Header.Set("Proxy-Authorization", "Bearer alice-token")
 	req.Header.Set("Authorization", "Bearer origin")
 	req.Header.Set("Proxy-Connection", "keep-alive")
 	req.Header.Set("Connection", "X-Hop")
@@ -90,8 +87,7 @@ func TestHTTPForwarding(t *testing.T) {
 }
 
 func TestRejectedRequests(t *testing.T) {
-	p := New()
-	defer p.Close()
+	p := testProxy(t, Config{})
 	for _, tc := range []struct {
 		method string
 		target string
@@ -111,7 +107,7 @@ func TestRejectedRequests(t *testing.T) {
 		{"GET", "http://user:secret@example.com/", 400},
 	} {
 		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
-			r := httptest.NewRequest(tc.method, tc.target, nil)
+			r := proxyRequest(tc.method, tc.target)
 			w := httptest.NewRecorder()
 			p.Handler().ServeHTTP(w, r)
 			if w.Code != tc.status {
@@ -122,8 +118,7 @@ func TestRejectedRequests(t *testing.T) {
 }
 
 func TestUpstreamFailure(t *testing.T) {
-	p := New()
-	defer p.Close()
+	p := testProxy(t, Config{})
 	// A closed local listener gives a deterministic connection refusal.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -145,7 +140,7 @@ func TestUpstreamFailure(t *testing.T) {
 			if method != http.MethodConnect {
 				requestTarget = "http://" + target + "/"
 			}
-			_, _ = fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\n\r\n", method, requestTarget, target)
+			_, _ = fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Bearer alice-token\r\n\r\n", method, requestTarget, target)
 			resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
 			if err != nil {
 				t.Fatal(err)
@@ -175,8 +170,7 @@ func TestConnectAndClose(t *testing.T) {
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 		_, _ = io.Copy(conn, conn)
 	}()
-	p := New()
-	defer p.Close()
+	p := testProxy(t, Config{})
 	server := httptest.NewServer(p.Handler())
 	defer server.Close()
 	client, err := net.DialTimeout("tcp", server.Listener.Addr().String(), time.Second)
@@ -187,7 +181,7 @@ func TestConnectAndClose(t *testing.T) {
 	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
 	target := strings.Replace(upstream.Addr().String(), "127.0.0.1", "localhost", 1)
 	// Pipeline tunnel bytes to exercise the hijacked reader's buffered data.
-	_, _ = fmt.Fprintf(client, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nhello", target, target)
+	_, _ = fmt.Fprintf(client, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Bearer alice-token\r\n\r\nhello", target, target)
 	reader := bufio.NewReader(client)
 	resp, err := http.ReadResponse(reader, &http.Request{Method: http.MethodConnect})
 	if err != nil {
@@ -222,16 +216,13 @@ func TestHTTPSConnect(t *testing.T) {
 		_, _ = io.WriteString(w, "secure response")
 	}))
 	defer upstream.Close()
-	p, err := NewWithFiles(Files{Auth: authFile(t, "alice:pass:word\r\n"), AllowList: allowListFile(t, `{"alice":{"LOCALHOST.":{"all":true}}}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	p := testProxy(t, Config{AllowList: allowListFile(t, `{"system:serviceaccount:dev:alice":{"LOCALHOST.":{"all":true}}}`)})
 	proxyURL := authenticatedProxyURL(t, p)
 	transport := upstream.Client().Transport.(*http.Transport).Clone()
 	transport.TLSClientConfig = transport.TLSClientConfig.Clone()
 	transport.TLSClientConfig.ServerName = "example.com"
 	transport.Proxy = http.ProxyURL(proxyURL)
+	transport.ProxyConnectHeader = http.Header{"Proxy-Authorization": {"Bearer alice-token"}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	resp, err := client.Get(strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1))
@@ -259,8 +250,7 @@ func TestAdminAndClosedProxy(t *testing.T) {
 		{"closed proxy", false, true, "http://example.com/", http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := New()
-			defer p.Close()
+			p := testProxy(t, Config{})
 			if tc.closed {
 				_ = p.Close()
 			}
