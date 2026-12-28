@@ -4,7 +4,7 @@ A Go service scaffold for an HTML website, a forward HTTP proxy with a separate
 admin listener, and reverse proxies for services such as GitHub, OpenAI, npm,
 and Cargo. The website, forward proxy, and ChatGPT subscription proxy have
 separate binaries; other service-specific reverse proxies are planned. The forward
-proxy runs on Linux and uses inotify through `golang.org/x/sys/unix`.
+proxy runs on Linux inside Kubernetes.
 
 ## Run
 
@@ -19,31 +19,40 @@ shutdown with a ten-second deadline.
 ## Forward proxy
 
 Run the forward proxy inside Kubernetes with a dedicated service account
-that can create TokenReviews. The proxy verifies a client service account
+that can create TokenReviews and list and watch `ForwardProxy` resources in
+the policy namespace. The proxy verifies a client service account
 token on every HTTP request and HTTPS CONNECT handshake. Clients send
 `Proxy-Authorization: Bearer <token>` with a token projected for the
 `codifica-forwardproxy` audience. This applies even on loopback. The admin listener
 serves unauthenticated health checks and metrics. Keep both listeners private.
 
 ```sh
+kubectl apply -f crds/forwardproxies.yaml
 go run ./cmd/forwardproxy -listen :8081 -admin-listen :8082 -public-only \
-  -allow-list /etc/codifica/config/allowed-hosts
+  -policy-namespace codifica
 ```
 
-Key the JSON allow list by the full Kubernetes service account username.
+Define one `ForwardProxy` per client service account in the policy namespace.
+An empty namespace grants no access. For example, this resource allows
+`devenv/builder` to connect only to `example.com` on port 443.
 
-```json
-{
-  "system:serviceaccount:devenv:builder": {
-    "example.com": {"ports": [443]}
-  }
-}
+```yaml
+apiVersion: kyledeal.com/v1alpha1
+kind: ForwardProxy
+metadata:
+  name: devenv-builder
+  namespace: codifica
+spec:
+  serviceAccount:
+    namespace: devenv
+    name: builder
+  allowList:
+    example.com:
+      ports: [443]
 ```
 
-Use `{}` to deny all destinations. Without `-allow-list`, any verified
-service account can request any valid hostname. See the [proxy setup
-guide](internal/forwardproxy/README.md) for RBAC, token projection, client
-examples and policy reloads.
+See the [proxy setup guide](internal/forwardproxy/README.md) for RBAC,
+token projection, client examples and policy updates.
 
 ## ChatGPT subscription sign-in
 

@@ -40,7 +40,7 @@ func reviewerDir(t *testing.T, handler http.HandlerFunc) string {
 	return dir
 }
 
-func testProxy(t *testing.T, config Config) *Proxy {
+func testProxy(t *testing.T, resources ...forwardProxy) *Proxy {
 	t.Helper()
 	dir := reviewerDir(t, func(w http.ResponseWriter, r *http.Request) {
 		var review tokenReview
@@ -62,11 +62,11 @@ func testProxy(t *testing.T, config Config) *Proxy {
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprintf(w, `{"status":{"authenticated":%t,"user":{"username":%q},"audiences":["test-proxy"]}}`, user != "", user)
 	})
-	config.Audience = "test-proxy"
-	p, err := newProxy(config, dir)
+	p, err := newProxy("test-proxy", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.publish(indexResources(resources...))
 	t.Cleanup(func() { p.Close() })
 	return p
 }
@@ -89,7 +89,7 @@ func authenticatedProxyURL(t *testing.T, p *Proxy) *url.URL {
 }
 
 func TestServiceAccountAuth(t *testing.T) {
-	p := testProxy(t, Config{AllowList: allowListFile(t, "{}")})
+	p := testProxy(t)
 	for _, tc := range []struct {
 		headers []string
 		want    int
@@ -145,7 +145,7 @@ func TestTokenReviewFailures(t *testing.T) {
 				w.WriteHeader(tc.status)
 				fmt.Fprintf(w, `{"status":%s}`, tc.body)
 			})
-			p, err := newProxy(Config{Audience: "codifica-forwardproxy", AllowList: allowListFile(t, "{}"), Evaluate: true}, dir)
+			p, err := newProxy("codifica-forwardproxy", dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,11 +171,12 @@ func TestReviewerRotation(t *testing.T) {
 		}
 		fmt.Fprintf(w, `{"status":{"authenticated":true,"user":{"username":%q},"audiences":["codifica-forwardproxy"]}}`, testUser)
 	})
-	p, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir)
+	p, err := newProxy("codifica-forwardproxy", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
+	p.publish(nil)
 	check := func(want int) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -184,12 +185,12 @@ func TestReviewerRotation(t *testing.T) {
 			t.Errorf("got %d want %d", w.Code, want)
 		}
 	}
-	check(501)
+	check(403)
 	path := filepath.Join(dir, "token")
 	if err := os.WriteFile(path, []byte("rotated"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	check(501)
+	check(403)
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestReviewerRotation(t *testing.T) {
 	if calls.Load() != 2 {
 		t.Error("expected one review per request with available reviewer credentials")
 	}
-	if _, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir); err == nil {
+	if _, err := newProxy("codifica-forwardproxy", dir); err == nil {
 		t.Error("accepted missing reviewer token")
 	}
 }
@@ -207,7 +208,7 @@ func TestReviewerRequiresClusterTrust(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir); err == nil {
+	if _, err := newProxy("codifica-forwardproxy", dir); err == nil {
 		t.Error("accepted invalid CA")
 	}
 }
@@ -220,7 +221,7 @@ func TestCloseCancelsTokenReview(t *testing.T) {
 		<-release
 	})
 	defer close(release)
-	p, err := newProxy(Config{Audience: "codifica-forwardproxy"}, dir)
+	p, err := newProxy("codifica-forwardproxy", dir)
 	if err != nil {
 		t.Fatal(err)
 	}

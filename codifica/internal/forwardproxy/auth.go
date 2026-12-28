@@ -41,12 +41,12 @@ func validServiceAccount(user string) bool {
 	return true
 }
 
-type tokenReviewer struct {
-	client                   *http.Client
-	url, tokenPath, audience string
+type kubeClient struct {
+	client                       *http.Client
+	baseURL, tokenPath, audience string
 }
 
-func inClusterReviewer(dir, audience string) (*tokenReviewer, error) {
+func inClusterClient(dir, audience string) (*kubeClient, error) {
 	host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
 	if net.ParseIP(host) == nil || !validPort(port) {
 		return nil, errors.New("Kubernetes service host and port are required")
@@ -62,14 +62,16 @@ func inClusterReviewer(dir, audience string) (*tokenReviewer, error) {
 	if !roots.AppendCertsFromPEM(ca) {
 		return nil, errors.New("invalid Kubernetes API CA")
 	}
-	r := &tokenReviewer{
-		url:       "https://" + net.JoinHostPort(host, port) + reviewPath,
+	r := &kubeClient{
+		baseURL:   "https://" + net.JoinHostPort(host, port),
 		tokenPath: filepath.Join(dir, "token"),
 		audience:  audience,
 		client: &http.Client{
-			Timeout: 5 * time.Second,
 			// Never send either token through an environment proxy or a redirect.
-			Transport:     &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}},
+			Transport: &http.Transport{
+				TLSClientConfig:       &tls.Config{RootCAs: roots},
+				ResponseHeaderTimeout: 5 * time.Second,
+			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
@@ -79,8 +81,8 @@ func inClusterReviewer(dir, audience string) (*tokenReviewer, error) {
 	return r, nil
 }
 
-// Reopen the projected token for each review so kubelet rotation takes effect.
-func (r *tokenReviewer) reviewerToken() (string, error) {
+// Reopen the projected token for each API call so kubelet rotation takes effect.
+func (r *kubeClient) reviewerToken() (string, error) {
 	data, err := os.ReadFile(r.tokenPath)
 	if err != nil {
 		return "", err
@@ -90,6 +92,23 @@ func (r *tokenReviewer) reviewerToken() (string, error) {
 		return "", errors.New("empty Kubernetes reviewer token")
 	}
 	return token, nil
+}
+
+func (r *kubeClient) request(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
+	token, err := r.reviewerToken()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, r.baseURL+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return r.client.Do(req)
 }
 
 type tokenReview struct {
@@ -114,11 +133,9 @@ type reviewResult struct {
 
 // An empty identity means the presented token was rejected. Transport and
 // API failures are separate so clients can retry without changing credentials.
-func (r *tokenReviewer) review(ctx context.Context, token string) (string, error) {
-	reviewer, err := r.reviewerToken()
-	if err != nil {
-		return "", err
-	}
+func (r *kubeClient) review(ctx context.Context, token string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	review := tokenReview{APIVersion: "authentication.k8s.io/v1", Kind: "TokenReview"}
 	review.Spec.Token = token
 	review.Spec.Audiences = []string{r.audience}
@@ -126,13 +143,7 @@ func (r *tokenReviewer) review(ctx context.Context, token string) (string, error
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+reviewer)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := r.client.Do(req)
+	resp, err := r.request(ctx, http.MethodPost, reviewPath, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}

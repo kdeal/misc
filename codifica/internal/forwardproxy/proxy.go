@@ -3,6 +3,7 @@ package forwardproxy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -19,10 +20,8 @@ import (
 // Proxy accepts hostname destinations. Private addresses are allowed by default.
 // Keep both listeners private, and protect the client connection.
 type Proxy struct {
-	reloadMu                               sync.Mutex
 	requests, authFailures, reloadFailures atomic.Uint64
-	config                                 Config
-	reviewer                               *tokenReviewer
+	api                                    *kubeClient
 	policy                                 atomic.Pointer[policy]
 	transport                              *http.Transport
 	forward                                *httputil.ReverseProxy
@@ -33,17 +32,26 @@ type Proxy struct {
 	tunnels                                map[net.Conn]net.Conn
 }
 
-// New requires the in-cluster Kubernetes API endpoint, CA and reviewer token.
-func New(config Config) (*Proxy, error) {
-	return newProxy(config, serviceAccountDir)
+type Config struct {
+	Audience        string
+	PolicyNamespace string
 }
 
-func newProxy(config Config, dir string) (*Proxy, error) {
-	current, err := config.load(nil)
+// New starts watching ForwardProxy resources. Close stops the watch.
+func New(config Config) (*Proxy, error) {
+	if len(config.PolicyNamespace) > 63 || !accountLabel.MatchString(config.PolicyNamespace) {
+		return nil, errors.New("invalid ForwardProxy namespace")
+	}
+	p, err := newProxy(config.Audience, serviceAccountDir)
 	if err != nil {
 		return nil, err
 	}
-	reviewer, err := inClusterReviewer(dir, config.Audience)
+	go p.watchPolicies(config.PolicyNamespace)
+	return p, nil
+}
+
+func newProxy(audience, dir string) (*Proxy, error) {
+	api, err := inClusterClient(dir, audience)
 	if err != nil {
 		return nil, err
 	}
@@ -52,14 +60,13 @@ func newProxy(config Config, dir string) (*Proxy, error) {
 	// Dial destinations directly, ignoring environment proxy settings.
 	transport.Proxy = nil
 	p := &Proxy{
-		config:    config,
-		reviewer:  reviewer,
+		api:       api,
 		transport: transport,
 		ctx:       ctx,
 		cancel:    cancel,
 		tunnels:   make(map[net.Conn]net.Conn),
 	}
-	p.policy.Store(current)
+	p.policy.Store(&policy{})
 	p.forward = &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -86,6 +93,13 @@ func (p *Proxy) Handler() http.Handler {
 func (p *Proxy) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /metrics", p.serveMetrics)
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if p.ctx.Err() != nil || p.policy.Load().allowList == nil {
+			http.Error(w, "policy unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, "ok\n")
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if p.ctx.Err() != nil {
 			http.Error(w, "proxy stopped", http.StatusServiceUnavailable)
@@ -112,7 +126,7 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	var user string
 	if token != "" {
 		var err error
-		user, err = p.reviewer.review(ctx, token)
+		user, err = p.api.review(ctx, token)
 		if err != nil {
 			// Review errors and response bodies can contain credentials.
 			slog.WarnContext(ctx, "Kubernetes token review unavailable", "client", r.RemoteAddr)
@@ -128,6 +142,10 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := p.policy.Load()
+	if access.allowList == nil {
+		http.Error(w, "policy unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if count := access.requests[user]; count != nil {
 		count.Add(1)
 	}
@@ -152,15 +170,12 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		port = "80"
 	}
 	logger := slog.With("user", user, "host", host, "port", port, "method", r.Method, "client", r.RemoteAddr)
-	if access.allowList != nil && !access.allowsDestination(user, host, port) {
-		logger.WarnContext(r.Context(), "destination is not in the allow list", "evaluate", p.config.Evaluate)
-		if !p.config.Evaluate {
-			http.Error(w, "destination is not in the allow list", http.StatusForbidden)
-			return
-		}
-	} else {
-		logger.InfoContext(r.Context(), "proxy destination requested")
+	if !access.allowsDestination(user, host, port) {
+		logger.WarnContext(r.Context(), "destination is not in the allow list")
+		http.Error(w, "destination is not in the allow list", http.StatusForbidden)
+		return
 	}
+	logger.InfoContext(r.Context(), "proxy destination requested")
 	if r.Method == http.MethodConnect {
 		p.connect(w, r)
 		return
@@ -264,7 +279,7 @@ func (p *Proxy) Close() error {
 		_ = client.Close()
 		_ = upstream.Close()
 	}
-	p.reviewer.client.CloseIdleConnections()
+	p.api.client.CloseIdleConnections()
 	p.transport.CloseIdleConnections()
 	return nil
 }

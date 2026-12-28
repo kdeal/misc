@@ -17,6 +17,8 @@ docker run --rm --read-only --cap-drop=ALL codifica-forwardproxy:local -help
 
 The runtime image contains a static binary running as UID and GID 65532 with
 no shell. Pass proxy flags as container arguments. The default listeners are
-loopback only. Mount credentials and destination rules as read-only volumes
-readable by the runtime user. Do not include them in the build context.
-Keep the admin port private and protect client traffic carrying Basic credentials.
+loopback only. Set `-policy-namespace` to the namespace holding the
+`ForwardProxy` resources. Use the pod's projected service account volume
+for Kubernetes API access. Keep the admin port private and protect client
+traffic carrying Bearer tokens. See the [setup guide](internal/forwardproxy/README.md)
+for the CRD, permissions and client token projection.

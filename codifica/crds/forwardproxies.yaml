@@ -1,0 +1,55 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: forwardproxies.kyledeal.com
+spec:
+  group: kyledeal.com
+  scope: Namespaced
+  names:
+    plural: forwardproxies
+    singular: forwardproxy
+    kind: ForwardProxy
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        required: [spec]
+        properties:
+          spec:
+            type: object
+            required: [serviceAccount, allowList]
+            properties:
+              serviceAccount:
+                type: object
+                description: Client identity returned by Kubernetes TokenReview.
+                required: [namespace, name]
+                properties:
+                  namespace:
+                    type: string
+                    maxLength: 63
+                    pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                  name:
+                    type: string
+                    maxLength: 253
+                    pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'
+              allowList:
+                type: object
+                description: Exact destination hostnames. An empty map denies all destinations.
+                additionalProperties:
+                  type: object
+                  oneOf:
+                  - required: [ports]
+                  - required: [all]
+                  properties:
+                    ports:
+                      type: array
+                      items:
+                        type: integer
+                        minimum: 1
+                        maximum: 65535
+                    all:
+                      type: boolean
+                      enum: [true]

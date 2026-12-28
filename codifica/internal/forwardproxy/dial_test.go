@@ -27,7 +27,7 @@ func TestPublicIP(t *testing.T) {
 }
 
 func TestRestrictedDial(t *testing.T) {
-	p := testProxy(t, Config{})
+	p := testProxy(t, localAccess)
 	p.RestrictToPublicIPs()
 	server := httptest.NewServer(p.Handler())
 	defer server.Close()

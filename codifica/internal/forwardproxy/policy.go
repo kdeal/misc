@@ -1,77 +1,66 @@
 package forwardproxy
 
 import (
-	"errors"
-	"fmt"
-	"os"
+	"log/slog"
 	"sync/atomic"
-
-	"golang.org/x/sys/unix"
 )
 
-// Open nonblocking before checking the descriptor, so a FIFO swapped in at
-// startup or during rotation cannot stall the proxy waiting for a writer.
-func openAccessFile(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
-	if err != nil {
-		return nil, err
-	}
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("%s: expected a regular file", path)
-	}
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	return file, nil
-}
-
-// Config applies the same Kubernetes token audience to every request.
-type Config struct {
-	Audience  string
-	AllowList string
-	Evaluate  bool
+type forwardProxy struct {
+	Metadata struct {
+		Name              string  `json:"name"`
+		DeletionTimestamp *string `json:"deletionTimestamp"`
+	} `json:"metadata"`
+	Spec struct {
+		ServiceAccount struct {
+			Namespace string `json:"namespace"`
+			Name      string `json:"name"`
+		} `json:"serviceAccount"`
+		AllowList map[string]domainRule `json:"allowList"`
+	} `json:"spec"`
 }
 
 type policy struct {
-	requests  map[string]*atomic.Uint64
-	allowList allowList
+	requests map[string]*atomic.Uint64
+	// nil while disconnected. An empty, synchronized map denies every request.
+	allowList map[string]destinations
 }
 
-func (c Config) load(previous map[string]*atomic.Uint64) (*policy, error) {
-	if c.AllowList == "" {
-		if c.Evaluate {
-			return nil, errors.New("evaluation requires an allow list")
+// The watch loop is the only writer. Publish an immutable snapshot so a
+// reassignment removes the old account's access in the same update.
+func (p *Proxy) publish(resources map[string]forwardProxy) {
+	previous := p.policy.Load().requests
+	next := &policy{
+		requests:  make(map[string]*atomic.Uint64),
+		allowList: make(map[string]destinations),
+	}
+	for name, resource := range resources {
+		if resource.Metadata.DeletionTimestamp != nil {
+			continue
 		}
-		return &policy{}, nil
-	}
-	list, err := loadAllowList(c.AllowList)
-	if err != nil {
-		return nil, err
-	}
-	// Only configured accounts get a metric, even in evaluation mode.
-	requests := make(map[string]*atomic.Uint64, len(list))
-	for user := range list {
-		counter := previous[user]
-		if counter == nil {
-			counter = new(atomic.Uint64)
+		account := resource.Spec.ServiceAccount
+		user := serviceAccountPrefix + account.Namespace + ":" + account.Name
+		if !validServiceAccount(user) {
+			slog.Warn("invalid ForwardProxy service account", "resource", name)
+			p.reloadFailures.Add(1)
+			continue
 		}
-		requests[user] = counter
-	}
-	return &policy{requests: requests, allowList: list}, nil
-}
-
-// Reload atomically replaces the allow list after validation. Serialize
-// reloads so accounts retained across updates keep their request counters.
-func (p *Proxy) Reload() error {
-	p.reloadMu.Lock()
-	defer p.reloadMu.Unlock()
-	next, err := p.config.load(p.policy.Load().requests)
-	if err != nil {
-		p.reloadFailures.Add(1)
-		return err
+		if _, exists := next.allowList[user]; exists {
+			// Never rely on iteration order or silently combine grants.
+			next.allowList[user] = nil
+			slog.Warn("multiple ForwardProxy resources for service account", "user", user)
+			p.reloadFailures.Add(1)
+			continue
+		}
+		next.requests[user] = previous[user]
+		if next.requests[user] == nil {
+			next.requests[user] = new(atomic.Uint64)
+		}
+		rules, err := compileDomains(resource.Spec.AllowList)
+		if err != nil {
+			slog.Warn("invalid ForwardProxy allow list", "resource", name, "error", err)
+			p.reloadFailures.Add(1)
+		}
+		next.allowList[user] = rules
 	}
 	p.policy.Store(next)
-	return nil
 }

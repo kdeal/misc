@@ -19,20 +19,17 @@ import (
 )
 
 type config struct {
-	watch                          bool
-	listen, admin, audience, allow string
-	evaluate, publicOnly           bool
+	listen, admin, audience, namespace string
+	publicOnly                         bool
 }
 
 func parseConfig(args []string) (config, error) {
 	var c config
 	f := flag.NewFlagSet("forwardproxy", flag.ContinueOnError)
-	f.BoolVar(&c.watch, "watch", true, "watch the destination allow list for changes")
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
-	f.StringVar(&c.allow, "allow-list", "", "JSON file mapping Kubernetes service account usernames to domain rules")
+	f.StringVar(&c.namespace, "policy-namespace", "", "namespace containing ForwardProxy resources (required)")
 	f.StringVar(&c.audience, "token-audience", "codifica-forwardproxy", "required audience of client service account tokens")
-	f.BoolVar(&c.evaluate, "evaluate", false, "log allow-list misses without blocking them")
 	f.BoolVar(&c.publicOnly, "public-only", false, "block private and special-use destination IPs at dial time")
 	if err := f.Parse(args); err != nil {
 		return c, err
@@ -49,8 +46,8 @@ func parseConfig(args []string) (config, error) {
 	if emptyFlag {
 		return c, errors.New("explicitly supplied flags must not be empty")
 	}
-	if c.evaluate && c.allow == "" {
-		return c, errors.New("-evaluate requires -allow-list")
+	if c.namespace == "" {
+		return c, errors.New("-policy-namespace is required")
 	}
 	if _, _, err := net.SplitHostPort(c.listen); err != nil {
 		return c, err
@@ -75,17 +72,8 @@ func main() {
 }
 
 func run(ctx context.Context, c config) error {
-	var watcher *fileWatcher
-	if c.watch && c.allow != "" {
-		var err error
-		watcher, err = watchFile(c.allow)
-		if err != nil {
-			return err
-		}
-		defer watcher.Close()
-	}
 	proxy, err := forwardproxy.New(forwardproxy.Config{
-		Audience: c.audience, AllowList: c.allow, Evaluate: c.evaluate,
+		Audience: c.audience, PolicyNamespace: c.namespace,
 	})
 	if err != nil {
 		return err
@@ -102,22 +90,5 @@ func run(ctx context.Context, c config) error {
 	}
 	// Shutdown does not close hijacked connections; close them explicitly.
 	server.RegisterOnShutdown(func() { _ = proxy.Close() })
-	if watcher == nil {
-		return httpserver.Run(ctx, server, admin)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		done <- watcher.run(ctx, proxy.Reload)
-		cancel() // Don't keep serving stale rules if the watch fails.
-	}()
-	err = httpserver.Run(ctx, server, admin)
-	cancel()
-	select {
-	case watchErr := <-done:
-		return errors.Join(err, watchErr)
-	case <-time.After(5 * time.Second):
-		return errors.Join(err, errors.New("timed out stopping access file watcher"))
-	}
+	return httpserver.Run(ctx, server, admin)
 }

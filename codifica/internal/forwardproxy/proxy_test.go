@@ -63,7 +63,7 @@ func TestHTTPForwarding(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer upstream.Close()
-	p := testProxy(t, Config{AllowList: allowListFile(t, `{"system:serviceaccount:dev:alice":{"LOCALHOST.":{"all":true}}}`)})
+	p := testProxy(t, localAccess)
 	proxyURL := authenticatedProxyURL(t, p)
 	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
 	defer transport.CloseIdleConnections()
@@ -87,7 +87,7 @@ func TestHTTPForwarding(t *testing.T) {
 }
 
 func TestRejectedRequests(t *testing.T) {
-	p := testProxy(t, Config{})
+	p := testProxy(t, localAccess)
 	for _, tc := range []struct {
 		method string
 		target string
@@ -118,7 +118,7 @@ func TestRejectedRequests(t *testing.T) {
 }
 
 func TestUpstreamFailure(t *testing.T) {
-	p := testProxy(t, Config{})
+	p := testProxy(t, localAccess)
 	// A closed local listener gives a deterministic connection refusal.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -170,7 +170,7 @@ func TestConnectAndClose(t *testing.T) {
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 		_, _ = io.Copy(conn, conn)
 	}()
-	p := testProxy(t, Config{})
+	p := testProxy(t, localAccess)
 	server := httptest.NewServer(p.Handler())
 	defer server.Close()
 	client, err := net.DialTimeout("tcp", server.Listener.Addr().String(), time.Second)
@@ -216,7 +216,7 @@ func TestHTTPSConnect(t *testing.T) {
 		_, _ = io.WriteString(w, "secure response")
 	}))
 	defer upstream.Close()
-	p := testProxy(t, Config{AllowList: allowListFile(t, `{"system:serviceaccount:dev:alice":{"LOCALHOST.":{"all":true}}}`)})
+	p := testProxy(t, localAccess)
 	proxyURL := authenticatedProxyURL(t, p)
 	transport := upstream.Client().Transport.(*http.Transport).Clone()
 	transport.TLSClientConfig = transport.TLSClientConfig.Clone()
@@ -250,7 +250,7 @@ func TestAdminAndClosedProxy(t *testing.T) {
 		{"closed proxy", false, true, "http://example.com/", http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := testProxy(t, Config{})
+			p := testProxy(t, localAccess)
 			if tc.closed {
 				_ = p.Close()
 			}
