@@ -25,7 +25,7 @@ codifica_proxy_reload_failures_total %d
 codifica_proxy_active_tunnels %d
 # TYPE codifica_proxy_user_requests_total counter
 `, p.requests.Load(), p.authFailures.Load(), p.reloadFailures.Load(), active)
-	for user, account := range p.policy.Load().users {
-		fmt.Fprintf(w, "codifica_proxy_user_requests_total{user=\"%s\"} %d\n", escapeLabel.Replace(user), account.requests.Load())
+	for user, requests := range p.policy.Load().requests {
+		fmt.Fprintf(w, "codifica_proxy_user_requests_total{user=\"%s\"} %d\n", escapeLabel.Replace(user), requests.Load())
 	}
 }

@@ -4,9 +4,7 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/binary"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +12,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/kdeal/misc/codifica/internal/forwardproxy"
 )
 
 func writeFile(t *testing.T, path, contents string) {
@@ -36,8 +32,8 @@ func replaceLink(t *testing.T, dir, generation string) {
 	}
 }
 
-func TestWatchAccessFiles(t *testing.T) {
-	for _, key := range []string{"users", "access/nested/users"} {
+func TestWatchProjectedAllowList(t *testing.T) {
+	for _, key := range []string{"allowed-hosts", "access/nested/allowed-hosts"} {
 		t.Run(key, func(t *testing.T) { testRotation(t, key) })
 	}
 }
@@ -48,57 +44,38 @@ func testRotation(t *testing.T, key string) {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, generation, key)), 0700); err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, filepath.Join(dir, generation, key), "alice:"+generation)
+		writeFile(t, filepath.Join(dir, generation, key), generation)
 	}
 	replaceLink(t, dir, "first")
-	auth := filepath.Join(dir, key)
+	list := filepath.Join(dir, key)
 	entry, _, _ := strings.Cut(key, "/")
 	if err := os.Symlink(filepath.Join("..data", entry), filepath.Join(dir, entry)); err != nil {
 		t.Fatal(err)
 	}
-	list := filepath.Join(t.TempDir(), "allowed")
-	writeFile(t, list, `{"alice":{"example.com":{"ports":[443]}}}`)
-
-	w, err := watchFiles(auth, list)
+	w, err := watchFile(list)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	p, err := forwardproxy.NewWithFiles(forwardproxy.Files{Auth: auth, AllowList: list})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
-	handler := p.Handler()
-	check := func(password string, want int) {
-		t.Helper()
-		r := httptest.NewRequest("CONNECT", "example.com:443", nil)
-		r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("alice:"+password)))
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, r)
-		if rec.Code != want {
-			t.Fatalf("got %d, want %d", rec.Code, want)
-		}
-	}
 	// Simulate a rotation between the initial read and starting the event loop.
 	replaceLink(t, dir, "second")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	reloaded := make(chan error, 8)
+	reloaded := make(chan string, 8)
 	go func() {
 		done <- w.run(ctx, func() error {
-			err := p.Reload()
-			reloaded <- err
+			data, err := os.ReadFile(list)
+			reloaded <- string(data)
 			return err
 		})
 	}()
-	wait := func(wantError bool) {
+	wait := func(want string) {
 		t.Helper()
 		select {
-		case err := <-reloaded:
-			if (err != nil) != wantError {
-				t.Fatalf("unexpected reload result: %v", err)
+		case got := <-reloaded:
+			if got != want {
+				t.Fatalf("read %q, want %q", got, want)
 			}
 		case err := <-done:
 			t.Fatalf("watcher stopped early: %v", err)
@@ -106,25 +83,9 @@ func testRotation(t *testing.T, key string) {
 			t.Fatal("no reload after file event")
 		}
 	}
-	wait(false)
-	check("first", 407)
-	// An authorized CONNECT reaches the recorder's missing hijacker.
-	check("second", 501)
+	wait("second")
 	replaceLink(t, dir, "third")
-	wait(false)
-	check("second", 407)
-	check("third", 501)
-
-	writeFile(t, list, "broken")
-	wait(true)
-	check("third", 501)
-	writeFile(t, list+".tmp", `{"alice":{"other.test":{"ports":[443]}}}`)
-	if err := os.Rename(list+".tmp", list); err != nil {
-		t.Fatal(err)
-	}
-	wait(false)
-	check("third", 403)
-
+	wait("third")
 	writeFile(t, filepath.Join(dir, "unrelated"), "ignored")
 	select {
 	case <-reloaded:
@@ -143,7 +104,7 @@ func testRotation(t *testing.T, key string) {
 }
 
 func TestInotifyBatch(t *testing.T) {
-	w := fileWatcher{targets: map[int32]map[string]bool{1: {"users": true}}}
+	w := fileWatcher{targets: map[int32]map[string]bool{1: {"allowed-hosts": true}}}
 	event := func(wd int32, mask uint32, name string) []byte {
 		t.Helper()
 		buf, err := binary.Append(nil, binary.NativeEndian, unix.InotifyEvent{
@@ -154,8 +115,8 @@ func TestInotifyBatch(t *testing.T) {
 		}
 		return append(buf, name...)
 	}
-	match := event(1, unix.IN_MOVED_TO, "users\x00\x00\x00")
-	other := event(2, unix.IN_MOVED_TO, "users\x00\x00\x00")
+	match := event(1, unix.IN_MOVED_TO, "allowed-hosts\x00\x00\x00")
+	other := event(2, unix.IN_MOVED_TO, "allowed-hosts\x00\x00\x00")
 	for _, tc := range []struct {
 		name            string
 		buf             []byte
@@ -179,13 +140,13 @@ func TestInotifyBatch(t *testing.T) {
 
 func TestDirectoryWatchLost(t *testing.T) {
 	dir := t.TempDir()
-	w, err := watchFiles(filepath.Join(dir, "users"), filepath.Join(dir, "hosts"))
+	w, err := watchFile(filepath.Join(dir, "hosts"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer w.Close()
 	if len(w.targets) != 1 {
-		t.Fatal("expected one shared directory watch")
+		t.Fatal("expected one directory watch")
 	}
 	if err := os.Rename(dir, dir+"-moved"); err != nil {
 		t.Fatal(err)
@@ -235,6 +196,21 @@ func expectReload(t *testing.T, reloads <-chan struct{}) {
 	}
 }
 
+func TestAllowListFileReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "allowed-hosts")
+	writeFile(t, path, "first")
+	w, err := watchFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloads := observeReloads(t, w)
+	writeFile(t, path+".tmp", "second")
+	if err := os.Rename(path+".tmp", path); err != nil {
+		t.Fatal(err)
+	}
+	expectReload(t, reloads)
+}
+
 func TestOrdinarySymlinkRotation(t *testing.T) {
 	root := t.TempDir()
 	for _, dir := range []string{"config", "first", "second"} {
@@ -242,20 +218,20 @@ func TestOrdinarySymlinkRotation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	link := filepath.Join(root, "config", "users")
-	old := filepath.Join(root, "first", "users")
-	next := filepath.Join(root, "second", "users")
-	writeFile(t, old, "alice:one")
-	writeFile(t, next, "bob:two")
-	if err := os.Symlink("../first/users", link); err != nil {
+	link := filepath.Join(root, "config", "allowed-hosts")
+	old := filepath.Join(root, "first", "allowed-hosts")
+	next := filepath.Join(root, "second", "allowed-hosts")
+	writeFile(t, old, "first")
+	writeFile(t, next, "second")
+	if err := os.Symlink("../first/allowed-hosts", link); err != nil {
 		t.Fatal(err)
 	}
-	w, err := watchFiles(link)
+	w, err := watchFile(link)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reloads := observeReloads(t, w)
-	writeFile(t, link, "alice:rotated")
+	writeFile(t, link, "rotated")
 	expectReload(t, reloads)
 	if err := os.Symlink(next, link+".tmp"); err != nil {
 		t.Fatal(err)
@@ -264,9 +240,9 @@ func TestOrdinarySymlinkRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectReload(t, reloads)
-	writeFile(t, next, "bob:rotated")
+	writeFile(t, next, "updated")
 	expectReload(t, reloads)
-	writeFile(t, old, "alice:unused")
+	writeFile(t, old, "unused")
 	select {
 	case <-reloads:
 		t.Fatal("retired target still watched")
@@ -282,20 +258,20 @@ func TestOverflowRestoresCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	path := filepath.Join(t.TempDir(), "users")
-	w := &fileWatcher{File: r, paths: []string{path}}
+	path := filepath.Join(t.TempDir(), "allowed-hosts")
+	w := &fileWatcher{File: r, path: path}
 	reloads := observeReloads(t, w)
 	if err := binary.Write(writer, binary.NativeEndian, unix.InotifyEvent{Wd: -1, Mask: unix.IN_Q_OVERFLOW}); err != nil {
 		t.Fatal(err)
 	}
 	expectReload(t, reloads)
-	writeFile(t, path, "alice:rotated")
+	writeFile(t, path, "rotated")
 	expectReload(t, reloads)
 }
 
 func TestContinuousEditsStillTriggerReload(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "users")
-	w, err := watchFiles(path)
+	path := filepath.Join(t.TempDir(), "allowed-hosts")
+	w, err := watchFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +282,7 @@ func TestContinuousEditsStillTriggerReload(t *testing.T) {
 	for {
 		select {
 		case <-ticker.C:
-			writeFile(t, path, "alice:secret")
+			writeFile(t, path, "update")
 		case <-reloads:
 			return
 		case <-timeout:

@@ -18,7 +18,7 @@ import (
 
 type fileWatcher struct {
 	*os.File
-	paths   []string
+	path    string
 	targets map[int32]map[string]bool // watch descriptor -> basenames
 }
 
@@ -26,23 +26,19 @@ const lostWatch = unix.IN_MOVE_SELF | unix.IN_DELETE_SELF | unix.IN_UNMOUNT | un
 
 // Watch directories before the initial read. Editors replace files by rename,
 // and Kubernetes swaps ..data without touching the key links.
-func watchFiles(paths ...string) (*fileWatcher, error) {
+func watchFile(path string) (*fileWatcher, error) {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
 		return nil, fmt.Errorf("initialize inotify: %w", err)
 	}
 	w := &fileWatcher{
 		File:    os.NewFile(uintptr(fd), "inotify"),
-		paths:   paths,
+		path:    path,
 		targets: make(map[int32]map[string]bool),
 	}
-	for _, path := range paths {
-		if path != "" {
-			if err := w.addPath(fd, path); err != nil {
-				w.Close()
-				return nil, err
-			}
-		}
+	if err := w.addPath(fd, path); err != nil {
+		w.Close()
+		return nil, err
 	}
 	return w, nil
 }
@@ -87,7 +83,7 @@ func (w *fileWatcher) addPath(fd int, path string) error {
 }
 
 // Start with the outermost symlink or missing component. A nested projected
-// key such as access/users may have access -> ..data/access.
+// key such as access/allowed-hosts may have access -> ..data/access.
 func watchEntry(path string) string {
 	entry := path
 	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
@@ -136,7 +132,7 @@ func (w *fileWatcher) run(ctx context.Context, reload func() error) error {
 		}
 		// Re-establish coverage before reading. Links may have moved to new
 		// directories, and an overflow can hide a directory replacement.
-		next, err := watchFiles(w.paths...)
+		next, err := watchFile(w.path)
 		if err != nil {
 			return err
 		}

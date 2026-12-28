@@ -9,25 +9,31 @@ import (
 
 func TestConfig(t *testing.T) {
 	c, err := parseConfig(nil)
-	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.auth != "" || c.publicOnly || !c.watch {
+	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica" || c.publicOnly || !c.watch {
 		t.Fatalf("unexpected defaults: %+v, %v", c, err)
 	}
 	for _, args := range []string{
-		"-listen :8081", "-listen 0.0.0.0:8081", "-listen [::]:8081",
-		"-listen localhost:8081", "-listen 10.42.0.2:8081",
-		"-listen :8081 -allow-list rules.json", "-listen 10.42.0.2:8081 -allow-list rules.json -evaluate",
-		"-listen :8081 -auth-file=", "-auth-file=", "-allow-list=", "-evaluate",
-		"-listen bad", "ignored -auth-file users",
+		"-auth-file users", "-token-audience=", "-allow-list=", "-evaluate", "-listen bad", "ignored",
 	} {
 		if _, err := parseConfig(strings.Fields(args)); err == nil {
 			t.Errorf("accepted %q", args)
 		}
 	}
-	if _, err := parseConfig([]string{"-listen=[::1]:8081"}); err != nil {
-		t.Fatal(err)
-	}
-	c, err = parseConfig(strings.Fields("-listen :8081 -admin-listen :8082 -auth-file users -public-only -watch=false"))
-	if err != nil || c.listen != ":8081" || c.admin != ":8082" || c.auth != "users" || !c.publicOnly || c.watch {
+	c, err = parseConfig(strings.Fields("-listen :8081 -admin-listen :8082 -token-audience custom -public-only -watch=false"))
+	if err != nil || c.listen != ":8081" || c.admin != ":8082" || c.audience != "custom" || !c.publicOnly || c.watch {
 		t.Fatalf("unexpected deployment config: %+v, %v", c, err)
+	}
+}
+
+func TestMissingClusterConfigFailsClosed(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	for _, listen := range []string{"127.0.0.1:0", "[::1]:0", ":0"} {
+		c, err := parseConfig([]string{"-listen", listen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run(t.Context(), c); err == nil || !strings.Contains(err.Error(), "Kubernetes service host") {
+			t.Fatalf("expected missing Kubernetes API error on %s, got %v", listen, err)
+		}
 	}
 }

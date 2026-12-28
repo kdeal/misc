@@ -1,107 +1,52 @@
 package forwardproxy
 
 import (
-	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 )
 
 func TestPolicyReload(t *testing.T) {
-	auth := authFile(t, "a:old")
-	list := allowListFile(t, `{"a":{"old.test":{"ports":[443]}}}`)
-	link := filepath.Join(t.TempDir(), "users")
-	if err := os.Symlink(auth, link); err != nil {
-		t.Fatal(err)
-	}
-	p, err := NewWithFiles(Files{Auth: link, AllowList: list})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
-	handler := p.Handler()
-	check := func(credentials, target string, want int) {
+	list := allowListFile(t, `{"system:serviceaccount:dev:alice":{"old.test":{"ports":[443]}}}`)
+	p := testProxy(t, Config{AllowList: list})
+	check := func(token, target string, want int) {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodConnect, target+":443", nil)
-		r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(credentials)))
+		r := proxyRequest(http.MethodConnect, target+":443")
+		r.Header.Set("Proxy-Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
+		p.Handler().ServeHTTP(w, r)
 		if w.Code != want {
-			t.Errorf("%s: got %d, want %d", target, w.Code, want)
+			t.Errorf("%s: got %d want %d", target, w.Code, want)
 		}
 	}
-	// A recorder cannot hijack, so an allowed request ends with 501.
-	check("a:old", "old.test", 501)
-	before, err := os.Stat(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmp := link + ".new"
-	if err := os.Symlink(authFile(t, "b:new"), tmp); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(tmp, link); err != nil {
-		t.Fatal(err)
-	}
-	if checkGeneration(link, before) == nil {
-		t.Fatal("accepted a generation change between file reads")
-	}
-	write := func(path, s string) {
+	write := func(contents string) error {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(s), 0600); err != nil {
+		if err := os.WriteFile(list, []byte(contents), 0600); err != nil {
 			t.Fatal(err)
 		}
+		return p.Reload()
 	}
-	write(list, `{"new.test":{"ports":[443]}}`) // An unscoped rule must not grant access to everyone.
-	if p.Reload() == nil {
-		t.Fatal("accepted broken allow list")
+	check("alice-token", "old.test", 501)
+	if write(`{"system:serviceaccount:dev:bob":{"new.test":{"all":true,"ports":[443]}}}`) == nil {
+		t.Fatal("accepted ambiguous rule")
 	}
-	check("a:old", "old.test", 501)
-	check("b:new", "old.test", 407)
-
-	// The Secret can rotate before the ConfigMap. A stale rule must not
-	// prevent revocation or grant the new user the old user's access.
-	write(list, `{"a":{"old.test":{"ports":[443]}}}`)
-	if err := p.Reload(); err != nil {
+	check("alice-token", "old.test", 501)
+	check("bob-token", "new.test", 403)
+	if err := write(`{"system:serviceaccount:dev:bob":{"new.test":{"ports":[443]}}}`); err != nil {
 		t.Fatal(err)
 	}
-	check("a:old", "old.test", 407)
-	check("b:new", "old.test", 403)
-
-	write(list, `{"b":{"new.test":{"ports":[443]}}}`)
-	if err := p.Reload(); err != nil {
+	check("alice-token", "old.test", 403)
+	check("bob-token", "new.test", 501)
+	if err := write("{}"); err != nil {
 		t.Fatal(err)
 	}
-	check("a:old", "old.test", 407)
-	check("b:new", "old.test", 403)
-	check("b:new", "new.test", 501)
-	write(list, `{"b":{"new.test":{"all":true,"ports":[443]}}}`)
-	if p.Reload() == nil {
-		t.Fatal("accepted both all and ports")
-	}
-	check("b:new", "new.test", 501)
-	write(link, "")
-	write(list, "{}")
-	if p.Reload() == nil {
-		t.Fatal("accepted empty credentials")
-	}
-	check("b:new", "new.test", 501)
-	write(link, "b:new")
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	check("b:new", "new.test", 403)
+	check("bob-token", "new.test", 403)
 }
 
 func TestConcurrentReload(t *testing.T) {
-	p, err := NewWithFiles(Files{AllowList: allowListFile(t, `{"anonymous":{"example.com":{"ports":[443]}}}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	p := testProxy(t, Config{AllowList: allowListFile(t, `{"system:serviceaccount:dev:alice":{"example.com":{"ports":[443]}}}`)})
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for range 100 {
@@ -112,7 +57,7 @@ func TestConcurrentReload(t *testing.T) {
 	})
 	for range 100 {
 		w := httptest.NewRecorder()
-		p.Handler().ServeHTTP(w, httptest.NewRequest("CONNECT", "example.com:443", nil))
+		p.Handler().ServeHTTP(w, proxyRequest("CONNECT", "example.com:443"))
 		if w.Code != http.StatusNotImplemented {
 			t.Errorf("unexpected status %d", w.Code)
 		}
