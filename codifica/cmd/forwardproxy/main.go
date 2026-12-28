@@ -31,7 +31,7 @@ func parseConfig(args []string) (config, error) {
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
 	f.StringVar(&c.allow, "allow-list", "", "JSON file mapping Kubernetes service account usernames to domain rules")
-	f.StringVar(&c.audience, "token-audience", "codifica", "required audience of client service account tokens")
+	f.StringVar(&c.audience, "token-audience", "codifica-forwardproxy", "required audience of client service account tokens")
 	f.BoolVar(&c.evaluate, "evaluate", false, "log allow-list misses without blocking them")
 	f.BoolVar(&c.publicOnly, "public-only", false, "block private and special-use destination IPs at dial time")
 	if err := f.Parse(args); err != nil {
