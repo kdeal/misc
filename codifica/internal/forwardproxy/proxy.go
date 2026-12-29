@@ -2,6 +2,7 @@
 package forwardproxy
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"log/slog"
@@ -85,7 +86,7 @@ func (p *Proxy) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /metrics", p.serveMetrics)
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if p.ctx.Err() != nil || p.policy.Load().allowList == nil {
+		if p.ctx.Err() != nil || p.policy.Load().accounts == nil {
 			http.Error(w, "policy unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -133,7 +134,7 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := p.policy.Load()
-	if access.allowList == nil {
+	if access.accounts == nil {
 		http.Error(w, "policy unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -161,12 +162,16 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		port = "80"
 	}
 	logger := slog.With("user", user, "host", host, "port", port, "method", r.Method, "client", r.RemoteAddr)
-	if !access.allowsDestination(user, host, port) {
-		logger.WarnContext(r.Context(), "destination is not in the allow list")
-		http.Error(w, "destination is not in the allow list", http.StatusForbidden)
-		return
+	account := access.accounts[user]
+	if account.matches(host, port) {
+		logger.InfoContext(r.Context(), "proxy destination requested")
+	} else {
+		logger.WarnContext(r.Context(), "destination is not in the allow list", "mode", cmp.Or(account.mode, modeBlock))
+		if account.mode != modeEvaluate {
+			http.Error(w, "destination is not in the allow list", http.StatusForbidden)
+			return
+		}
 	}
-	logger.InfoContext(r.Context(), "proxy destination requested")
 	if r.Method == http.MethodConnect {
 		p.connect(w, r)
 		return

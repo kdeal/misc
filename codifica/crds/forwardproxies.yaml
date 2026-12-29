@@ -27,9 +27,14 @@ spec:
                 description: Name of the client service account in this resource's namespace.
                 maxLength: 253
                 pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'
+              mode:
+                type: string
+                enum: [block, evaluate]
+                default: block
+                description: Block unlisted destinations or log misses and allow them in evaluate mode.
               allowList:
                 type: object
-                description: Exact destination hostnames. An empty map denies all destinations.
+                description: Exact destination hostnames. An empty map matches no destinations.
                 additionalProperties:
                   type: object
                   oneOf:

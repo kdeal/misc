@@ -18,17 +18,17 @@ func TestPolicyConflicts(t *testing.T) {
 	duplicate := localAccess
 	duplicate.Metadata.Name = "duplicate"
 	p.publish(indexResources(localAccess, duplicate, other))
-	if p.policy.Load().allowsDestination(testUser, "localhost", "443") ||
-		!p.policy.Load().allowsDestination("system:serviceaccount:other:alice", "localhost", "443") {
+	if p.policy.Load().accounts[testUser].matches("localhost", "443") ||
+		!p.policy.Load().accounts["system:serviceaccount:other:alice"].matches("localhost", "443") {
 		t.Fatal("duplicate must only deny the conflicting account")
 	}
 	duplicate.Metadata.DeletionTimestamp = new("2026-01-01T00:00:00Z")
 	p.publish(indexResources(localAccess, duplicate))
-	if !p.policy.Load().allowsDestination(testUser, "localhost", "443") {
+	if !p.policy.Load().accounts[testUser].matches("localhost", "443") {
 		t.Fatal("terminating resource still in effect")
 	}
 	p.publish(indexResources(resource("dev", "alice", map[string]domainRule{"bad..host": {All: new(true)}})))
-	if p.policy.Load().allowsDestination(testUser, "localhost", "443") {
+	if p.policy.Load().accounts[testUser].matches("localhost", "443") {
 		t.Fatal("invalid update retained old grant")
 	}
 }
@@ -129,26 +129,33 @@ func TestForwardProxyWatch(t *testing.T) {
 		t.Fatal("not ready after sync")
 	}
 	const otherUser = "system:serviceaccount:other:alice"
-	if !p.policy.Load().allowsDestination(otherUser, "localhost", "80") ||
-		p.policy.Load().allowsDestination(otherUser, "localhost", "443") {
+	if !p.policy.Load().accounts[otherUser].matches("localhost", "80") ||
+		p.policy.Load().accounts[otherUser].matches("localhost", "443") {
 		t.Fatal("initial list mixed same-name resources across namespaces")
 	}
 	moved := localAccess
 	moved.Spec.ServiceAccount = "bob"
 	send("BOOKMARK", map[string]any{"metadata": map[string]string{"resourceVersion": "102"}})
+	evaluating := resource("dev", "alice", map[string]domainRule{})
+	evaluating.Spec.Mode = "block"
+	send("MODIFIED", evaluating)
+	check(403)
+	evaluating.Spec.Mode = "evaluate"
+	send("MODIFIED", evaluating)
+	check(501)
 	send("MODIFIED", moved)
 	check(403)
 	send("MODIFIED", localAccess)
 	check(501)
 	send("DELETED", localAccess)
 	check(403)
-	if !p.policy.Load().allowsDestination(otherUser, "localhost", "80") {
+	if !p.policy.Load().accounts[otherUser].matches("localhost", "80") {
 		t.Fatal("deletion removed another namespace's policy")
 	}
 	send("ADDED", localAccess)
 	check(501)
-	if p.policy.Load().allowsDestination(otherUser, "localhost", "443") ||
-		!p.policy.Load().allowsDestination(otherUser, "localhost", "80") {
+	if p.policy.Load().accounts[otherUser].matches("localhost", "443") ||
+		!p.policy.Load().accounts[otherUser].matches("localhost", "80") {
 		t.Fatal("addition overwrote another namespace's policy")
 	}
 	send("ERROR", map[string]int{"code": 410})
@@ -195,7 +202,7 @@ func TestPolicySyncFailure(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "token"), []byte("rotated"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.listAndWatch("/test"); err == nil || p.policy.Load().allowList != nil {
+		if err := p.listAndWatch("/test"); err == nil || p.policy.Load().accounts != nil {
 			t.Error("failed sync published policy")
 		}
 		p.Close()

@@ -54,8 +54,8 @@ func compileDomains(domains map[string]domainRule) (destinations, error) {
 	return rules, nil
 }
 
-func (p *policy) allowsDestination(user, host, port string) bool {
-	ports := p.allowList[user][normalizeHost(host)]
+func (p accountPolicy) matches(host, port string) bool {
+	ports := p.domains[normalizeHost(host)]
 	n, _ := strconv.Atoi(port) // Already validated by serveHTTP.
 	return ports.all || ports.ports[uint16(n)]
 }

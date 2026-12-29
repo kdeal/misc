@@ -1,10 +1,12 @@
 package forwardproxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -154,6 +156,70 @@ func TestAllowListRejectsDestinations(t *testing.T) {
 					t.Errorf("%s %s: got %d, want 403", method, target, w.Code)
 				}
 			}
+		}
+	}
+}
+
+func TestEvaluateMode(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
+
+	alice := resource("dev", "alice", map[string]domainRule{"example.com": {Ports: []uint16{443}}})
+	alice.Spec.Mode = "evaluate"
+	other := resource("other", "alice", map[string]domainRule{})
+	other.Spec.Mode = "block"
+	p := testProxy(t, alice, other)
+	p.transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("test dial")
+	}
+
+	for _, tc := range []struct {
+		token, method, target string
+		want                  int
+		missMode              string
+	}{
+		{"alice-token", "GET", "http://example.com/", 502, "evaluate"},
+		{"alice-token", "CONNECT", "unlisted.test:443", 501, "evaluate"},
+		{"alice-token", "CONNECT", "example.com:443", 501, ""},
+		{"other-token", "GET", "http://example.com/", 403, "block"},
+		{"bob-token", "CONNECT", "example.com:443", 403, "block"},
+		{"wrong", "CONNECT", "example.com:443", 407, ""},
+		{"alice-token", "GET", "http://127.0.0.1/", 403, ""},
+		{"alice-token", "CONNECT", "example.com:0", 400, ""},
+	} {
+		logs.Reset()
+		r := proxyRequest(tc.method, tc.target)
+		r.Header.Set("Proxy-Authorization", "Bearer "+tc.token)
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s %s: got %d, want %d", tc.method, tc.target, w.Code, tc.want)
+		}
+		miss := strings.Contains(logs.String(), "destination is not in the allow list")
+		if miss != (tc.missMode != "") || (miss && !strings.Contains(logs.String(), "mode="+tc.missMode)) {
+			t.Errorf("%s %s: unexpected log %s", tc.method, tc.target, logs.String())
+		}
+	}
+}
+
+func TestInvalidPoliciesCannotEvaluate(t *testing.T) {
+	eval := resource("dev", "alice", map[string]domainRule{})
+	eval.Spec.Mode = "evaluate"
+	invalid := eval
+	invalid.Spec.AllowList = map[string]domainRule{"bad..host": {All: new(true)}}
+	duplicate := eval
+	duplicate.Metadata.Name = "duplicate"
+	unknown := localAccess
+	unknown.Spec.Mode = "unknown"
+	p := testProxy(t, eval)
+	for _, resources := range [][]forwardProxy{{invalid}, {eval, duplicate}, {unknown}, {}} {
+		p.publish(indexResources(resources...))
+		w := httptest.NewRecorder()
+		p.Handler().ServeHTTP(w, proxyRequest("CONNECT", "localhost:443"))
+		if w.Code != http.StatusForbidden {
+			t.Errorf("expected denial for %+v, got %d", resources, w.Code)
 		}
 	}
 }

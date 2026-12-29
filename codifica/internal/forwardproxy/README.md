@@ -149,6 +149,7 @@ metadata:
   namespace: devenv
 spec:
   serviceAccount: builder
+  mode: block
   allowList:
     example.com:
       ports: [80, 443]
@@ -156,13 +157,26 @@ spec:
       all: true
 ```
 
+`spec.mode` controls what happens when a valid hostname or port is missing
+from this account's allow list. Both modes log misses with the mode,
+service account, destination and port.
+
+- `block` (default) returns 403 for misses. An empty `allowList: {}` blocks
+  every destination.
+- `evaluate` lets misses proceed. Use this mode to discover destinations
+  before enforcing a policy. With `allowList: {}`, every valid destination
+  is a miss. Authentication, hostname validation and `-public-only`
+  restrictions still apply.
+
+The allow list is required and validated in both modes.
+
 - Each hostname needs exactly one of `ports` or `all: true`. Ports must be
   integers from 1 to 65535. An empty array grants no ports. HTTP defaults
   to port 80. CONNECT requires a port. Ports match numerically.
 - Matching ignores case and a trailing dot. List subdomains separately.
   Wildcards, URLs, IP literals and duplicate normalized hostnames invalidate
   the account's allow list.
-- No resource, an empty `allowList: {}`, an invalid policy or multiple
+- No resource, an invalid policy or multiple
   active resources for the same identity deny that account all destinations.
   Remove stale grants before reusing a service account name.
 
@@ -178,5 +192,5 @@ JSON entry, place the account's namespace in `metadata.namespace`, its name
 in `spec.serviceAccount` and its domain map in `spec.allowList`. Remove the
 file mount and `-allow-list` flag **in the same rollout as the new image**.
 The old binary permits unrestricted destinations when started without an
-allow list. Remove `-watch` and `-evaluate`. The proxy always watches and
-enforces the resources.
+allow list. Remove `-watch` and `-evaluate`. The proxy always watches for
+changes. Select evaluation per account using `spec.mode`.

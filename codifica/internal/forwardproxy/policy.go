@@ -1,8 +1,14 @@
 package forwardproxy
 
 import (
+	"errors"
 	"log/slog"
 	"sync/atomic"
+)
+
+const (
+	modeBlock    = "block"
+	modeEvaluate = "evaluate"
 )
 
 type forwardProxy struct {
@@ -13,6 +19,7 @@ type forwardProxy struct {
 	} `json:"metadata"`
 	Spec struct {
 		ServiceAccount string                `json:"serviceAccount"`
+		Mode           string                `json:"mode"`
 		AllowList      map[string]domainRule `json:"allowList"`
 	} `json:"spec"`
 }
@@ -22,10 +29,28 @@ func (r forwardProxy) key() string {
 	return r.Metadata.Namespace + "/" + r.Metadata.Name
 }
 
+// The zero value denies all destinations, including for missing or conflicting policies.
+type accountPolicy struct {
+	mode    string
+	domains destinations
+}
+
+func (r forwardProxy) compile() (accountPolicy, error) {
+	mode := r.Spec.Mode
+	if mode != "" && mode != modeBlock && mode != modeEvaluate {
+		return accountPolicy{}, errors.New("invalid mode")
+	}
+	domains, err := compileDomains(r.Spec.AllowList)
+	if err != nil {
+		return accountPolicy{}, err
+	}
+	return accountPolicy{mode: mode, domains: domains}, nil
+}
+
 type policy struct {
 	requests map[string]*atomic.Uint64
 	// nil while disconnected. An empty, synchronized map denies every request.
-	allowList map[string]destinations
+	accounts map[string]accountPolicy
 }
 
 // The watch loop is the only writer. Publish an immutable snapshot so a
@@ -33,8 +58,8 @@ type policy struct {
 func (p *Proxy) publish(resources map[string]forwardProxy) {
 	previous := p.policy.Load().requests
 	next := &policy{
-		requests:  make(map[string]*atomic.Uint64),
-		allowList: make(map[string]destinations),
+		requests: make(map[string]*atomic.Uint64),
+		accounts: make(map[string]accountPolicy),
 	}
 	for name, resource := range resources {
 		if resource.Metadata.DeletionTimestamp != nil {
@@ -46,9 +71,9 @@ func (p *Proxy) publish(resources map[string]forwardProxy) {
 			p.reloadFailures.Add(1)
 			continue
 		}
-		if _, exists := next.allowList[user]; exists {
+		if _, exists := next.accounts[user]; exists {
 			// Never rely on iteration order or silently combine grants.
-			next.allowList[user] = nil
+			next.accounts[user] = accountPolicy{}
 			slog.Warn("multiple ForwardProxy resources for service account", "user", user)
 			p.reloadFailures.Add(1)
 			continue
@@ -57,12 +82,12 @@ func (p *Proxy) publish(resources map[string]forwardProxy) {
 		if next.requests[user] == nil {
 			next.requests[user] = new(atomic.Uint64)
 		}
-		rules, err := compileDomains(resource.Spec.AllowList)
+		account, err := resource.compile()
 		if err != nil {
-			slog.Warn("invalid ForwardProxy allow list", "resource", name, "error", err)
+			slog.Warn("invalid ForwardProxy policy", "resource", name, "error", err)
 			p.reloadFailures.Add(1)
 		}
-		next.allowList[user] = rules
+		next.accounts[user] = account
 	}
 	p.policy.Store(next)
 }

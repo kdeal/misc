@@ -43,10 +43,15 @@ metadata:
   namespace: devenv
 spec:
   serviceAccount: builder
+  mode: block
   allowList:
     example.com:
       ports: [443]
 ```
+
+`mode` defaults to `block`. Set `mode: evaluate` to log allow-list misses
+and let those requests proceed for this account. Authentication and
+`-public-only` still apply.
 
 See the [proxy setup guide](internal/forwardproxy/README.md) for RBAC,
 token projection, client examples and policy updates.
