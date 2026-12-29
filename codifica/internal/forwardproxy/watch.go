@@ -15,8 +15,8 @@ import (
 
 const watchTimeout = 5 * time.Minute
 
-func (p *Proxy) watchPolicies(namespace string) {
-	path := "/apis/kyledeal.com/v1alpha1/namespaces/" + namespace + "/forwardproxies"
+func (p *Proxy) watchPolicies() {
+	const path = "/apis/kyledeal.com/v1alpha1/forwardproxies"
 	backoff := time.Second
 	for p.ctx.Err() == nil {
 		started := time.Now()
@@ -70,10 +70,10 @@ func (p *Proxy) listPolicies(path string) (map[string]forwardProxy, string, erro
 	}
 	resources := make(map[string]forwardProxy, len(list.Items))
 	for _, item := range list.Items {
-		if item.Metadata.Name == "" {
-			return nil, "", errors.New("unnamed ForwardProxy")
+		if item.Metadata.Namespace == "" || item.Metadata.Name == "" {
+			return nil, "", errors.New("missing ForwardProxy namespace or name")
 		}
-		resources[item.Metadata.Name] = item
+		resources[item.key()] = item
 	}
 	return resources, list.Metadata.ResourceVersion, nil
 }
@@ -116,15 +116,14 @@ func (p *Proxy) listAndWatch(path string) error {
 		case "ERROR":
 			return errors.New("Kubernetes reported a ForwardProxy watch error")
 		}
-		name := event.Object.Metadata.Name
-		if name == "" {
-			return errors.New("missing ForwardProxy name")
+		if event.Object.Metadata.Namespace == "" || event.Object.Metadata.Name == "" {
+			return errors.New("missing ForwardProxy namespace or name")
 		}
 		switch event.Type {
 		case "ADDED", "MODIFIED":
-			resources[name] = event.Object
+			resources[event.Object.key()] = event.Object
 		case "DELETED":
-			delete(resources, name)
+			delete(resources, event.Object.key())
 		default:
 			return errors.New("unexpected ForwardProxy watch event")
 		}

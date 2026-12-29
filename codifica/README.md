@@ -19,8 +19,8 @@ shutdown with a ten-second deadline.
 ## Forward proxy
 
 Run the forward proxy inside Kubernetes with a dedicated service account
-that can create TokenReviews and list and watch `ForwardProxy` resources in
-the policy namespace. The proxy verifies a client service account
+that can create TokenReviews and list and watch `ForwardProxy` resources across
+all namespaces. The proxy verifies a client service account
 token on every HTTP request and HTTPS CONNECT handshake. Clients send
 `Proxy-Authorization: Bearer <token>` with a token projected for the
 `codifica-forwardproxy` audience. This applies even on loopback. The admin listener
@@ -28,24 +28,21 @@ serves unauthenticated health checks and metrics. Keep both listeners private.
 
 ```sh
 kubectl apply -f crds/forwardproxies.yaml
-go run ./cmd/forwardproxy -listen :8081 -admin-listen :8082 -public-only \
-  -policy-namespace codifica
+go run ./cmd/forwardproxy -listen :8081 -admin-listen :8082 -public-only
 ```
 
-Define one `ForwardProxy` per client service account in the policy namespace.
-An empty namespace grants no access. For example, this resource allows
+Create one `ForwardProxy` per client service account in its own namespace.
+An account without a policy has no access. For example, this resource allows
 `devenv/builder` to connect only to `example.com` on port 443.
 
 ```yaml
 apiVersion: kyledeal.com/v1alpha1
 kind: ForwardProxy
 metadata:
-  name: devenv-builder
-  namespace: codifica
+  name: builder
+  namespace: devenv
 spec:
-  serviceAccount:
-    namespace: devenv
-    name: builder
+  serviceAccount: builder
   allowList:
     example.com:
       ports: [443]

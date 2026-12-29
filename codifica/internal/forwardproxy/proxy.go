@@ -3,7 +3,6 @@ package forwardproxy
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -32,21 +31,13 @@ type Proxy struct {
 	tunnels                                map[net.Conn]net.Conn
 }
 
-type Config struct {
-	Audience        string
-	PolicyNamespace string
-}
-
-// New starts watching ForwardProxy resources. Close stops the watch.
-func New(config Config) (*Proxy, error) {
-	if len(config.PolicyNamespace) > 63 || !accountLabel.MatchString(config.PolicyNamespace) {
-		return nil, errors.New("invalid ForwardProxy namespace")
-	}
-	p, err := newProxy(config.Audience, serviceAccountDir)
+// New starts watching ForwardProxy resources across all namespaces. Close stops the watch.
+func New(audience string) (*Proxy, error) {
+	p, err := newProxy(audience, serviceAccountDir)
 	if err != nil {
 		return nil, err
 	}
-	go p.watchPolicies(config.PolicyNamespace)
+	go p.watchPolicies()
 	return p, nil
 }
 

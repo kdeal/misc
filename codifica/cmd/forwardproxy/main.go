@@ -19,8 +19,8 @@ import (
 )
 
 type config struct {
-	listen, admin, audience, namespace string
-	publicOnly                         bool
+	listen, admin, audience string
+	publicOnly              bool
 }
 
 func parseConfig(args []string) (config, error) {
@@ -28,7 +28,6 @@ func parseConfig(args []string) (config, error) {
 	f := flag.NewFlagSet("forwardproxy", flag.ContinueOnError)
 	f.StringVar(&c.listen, "listen", "127.0.0.1:8081", "proxy listen address")
 	f.StringVar(&c.admin, "admin-listen", "127.0.0.1:8082", "admin listen address")
-	f.StringVar(&c.namespace, "policy-namespace", "", "namespace containing ForwardProxy resources (required)")
 	f.StringVar(&c.audience, "token-audience", "codifica-forwardproxy", "required audience of client service account tokens")
 	f.BoolVar(&c.publicOnly, "public-only", false, "block private and special-use destination IPs at dial time")
 	if err := f.Parse(args); err != nil {
@@ -45,9 +44,6 @@ func parseConfig(args []string) (config, error) {
 	})
 	if emptyFlag {
 		return c, errors.New("explicitly supplied flags must not be empty")
-	}
-	if c.namespace == "" {
-		return c, errors.New("-policy-namespace is required")
 	}
 	if _, _, err := net.SplitHostPort(c.listen); err != nil {
 		return c, err
@@ -72,9 +68,7 @@ func main() {
 }
 
 func run(ctx context.Context, c config) error {
-	proxy, err := forwardproxy.New(forwardproxy.Config{
-		Audience: c.audience, PolicyNamespace: c.namespace,
-	})
+	proxy, err := forwardproxy.New(c.audience)
 	if err != nil {
 		return err
 	}

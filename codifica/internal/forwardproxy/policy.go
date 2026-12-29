@@ -7,16 +7,19 @@ import (
 
 type forwardProxy struct {
 	Metadata struct {
+		Namespace         string  `json:"namespace"`
 		Name              string  `json:"name"`
 		DeletionTimestamp *string `json:"deletionTimestamp"`
 	} `json:"metadata"`
 	Spec struct {
-		ServiceAccount struct {
-			Namespace string `json:"namespace"`
-			Name      string `json:"name"`
-		} `json:"serviceAccount"`
-		AllowList map[string]domainRule `json:"allowList"`
+		ServiceAccount string                `json:"serviceAccount"`
+		AllowList      map[string]domainRule `json:"allowList"`
 	} `json:"spec"`
+}
+
+// Kubernetes object names are unique only within a namespace.
+func (r forwardProxy) key() string {
+	return r.Metadata.Namespace + "/" + r.Metadata.Name
 }
 
 type policy struct {
@@ -37,8 +40,7 @@ func (p *Proxy) publish(resources map[string]forwardProxy) {
 		if resource.Metadata.DeletionTimestamp != nil {
 			continue
 		}
-		account := resource.Spec.ServiceAccount
-		user := serviceAccountPrefix + account.Namespace + ":" + account.Name
+		user := serviceAccountPrefix + resource.Metadata.Namespace + ":" + resource.Spec.ServiceAccount
 		if !validServiceAccount(user) {
 			slog.Warn("invalid ForwardProxy service account", "resource", name)
 			p.reloadFailures.Add(1)

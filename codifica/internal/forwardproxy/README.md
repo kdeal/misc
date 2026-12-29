@@ -16,29 +16,23 @@ Keep both listeners private. HTTP upgrades are unsupported. Use CONNECT for tunn
 
 Install the [ForwardProxy CRD](../../crds/forwardproxies.yaml) once per
 cluster. From the `codifica` directory, run `kubectl apply -f crds/forwardproxies.yaml`.
-Bind a dedicated proxy service account to a ClusterRole with only the
-following rule using a ClusterRoleBinding.
+Use a ClusterRoleBinding to grant the proxy's dedicated service account
+a ClusterRole with these two rules.
 
 ```yaml
 rules:
 - apiGroups: ["authentication.k8s.io"]
   resources: ["tokenreviews"]
   verbs: ["create"]
-```
-
-Bind a separate Role in the namespace named by `-policy-namespace` to the
-same proxy service account. The Role needs only these permissions.
-
-```yaml
-rules:
 - apiGroups: ["kyledeal.com"]
   resources: ["forwardproxies"]
   verbs: ["list", "watch"]
 ```
 
-Restrict writes to trusted policy administrators. Anyone who can create or
-change these resources in this namespace can grant access to client accounts
-from any namespace. Clients need no permissions on the CRD.
+Restrict writes to trusted policy administrators in each application namespace.
+Anyone who can create or change `ForwardProxy` resources can grant proxy
+access to service accounts in that namespace. Clients need no permissions
+on the CRD.
 
 Allow the proxy to reach the Kubernetes API over HTTPS. Check whether your
 network policy applies before or after Service address translation. Keep
@@ -46,7 +40,7 @@ access to the admin listener restricted to probes and monitoring.
 
 ```sh
 forwardproxy -listen :8081 -admin-listen :8082 -public-only \
-  -token-audience codifica-forwardproxy -policy-namespace codifica
+  -token-audience codifica-forwardproxy
 ```
 
 Defaults are `127.0.0.1:8081` and `127.0.0.1:8082`. Both servers limit
@@ -141,20 +135,20 @@ metrics private.
 
 ## ForwardProxy policies
 
-Create one resource per client in the proxy's policy namespace. The service
-account reference identifies the client whose token is reviewed. The proxy
-keeps its own service account for Kubernetes API calls.
+Create one resource per client service account in the application's namespace.
+The proxy matches `metadata.namespace` and `spec.serviceAccount` to the
+identity returned by TokenReview. A service account with the same name in
+another namespace needs its own resource. The resource name can differ
+from the service account name.
 
 ```yaml
 apiVersion: kyledeal.com/v1alpha1
 kind: ForwardProxy
 metadata:
-  name: devenv-builder
-  namespace: codifica
+  name: builder
+  namespace: devenv
 spec:
-  serviceAccount:
-    name: builder
-    namespace: devenv
+  serviceAccount: builder
   allowList:
     example.com:
       ports: [80, 443]
@@ -172,17 +166,17 @@ spec:
   active resources for the same identity deny that account all destinations.
   Remove stale grants before reusing a service account name.
 
-The proxy lists the namespace, then watches from that list's resource
-version. Edits, reassignment and deletion affect new requests without a
-restart. Existing tunnels continue. During initial sync or after losing the
+The proxy lists resources across all namespaces and starts a watch from
+the returned resource version. Edits, reassignment and deletion affect new
+requests without a restart. Existing tunnels continue. During initial sync or after losing the
 watch, `/readyz` and authenticated proxy requests return 503 until the proxy
 reconnects and synchronizes. An empty, synchronized list is ready and
 denies access with 403. Use `/healthz` for liveness.
 
-When migrating, install the CRD and Role first. Convert each old JSON entry
-to one resource, splitting the username into namespace and name and placing
-its domain map under `spec.allowList`. Replace the file mount and
-`-allow-list` flag with `-policy-namespace` **in the same rollout as the
-new image**. The old binary permits unrestricted destinations when started
-without an allow list. Remove `-watch` and `-evaluate`. The proxy always
-watches and enforces the resources.
+When migrating, install the CRD, ClusterRole and ClusterRoleBinding first. For each old
+JSON entry, place the account's namespace in `metadata.namespace`, its name
+in `spec.serviceAccount` and its domain map in `spec.allowList`. Remove the
+file mount and `-allow-list` flag **in the same rollout as the new image**.
+The old binary permits unrestricted destinations when started without an
+allow list. Remove `-watch` and `-evaluate`. The proxy always watches and
+enforces the resources.

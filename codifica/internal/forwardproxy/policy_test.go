@@ -34,7 +34,7 @@ func TestPolicyConflicts(t *testing.T) {
 }
 
 func TestForwardProxyWatch(t *testing.T) {
-	const path = "/apis/kyledeal.com/v1alpha1/namespaces/codifica/forwardproxies"
+	const path = "/apis/kyledeal.com/v1alpha1/forwardproxies"
 	events := make(chan string)
 	var lists atomic.Int32
 	dir := reviewerDir(t, func(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +49,10 @@ func TestForwardProxyWatch(t *testing.T) {
 		}
 		if r.URL.Query().Get("watch") == "" {
 			if lists.Add(1) == 1 {
-				fmt.Fprint(w, `{"metadata":{"resourceVersion":"101"},"items":[{"metadata":{"name":"dev-alice"},"spec":{"serviceAccount":{"namespace":"dev","name":"alice"},"allowList":{"localhost":{"ports":[443]}}}}]}`)
+				fmt.Fprint(w, `{"metadata":{"resourceVersion":"101"},"items":[
+					{"metadata":{"namespace":"dev","name":"alice"},"spec":{"serviceAccount":"alice","allowList":{"localhost":{"ports":[443]}}}},
+					{"metadata":{"namespace":"other","name":"alice"},"spec":{"serviceAccount":"alice","allowList":{"localhost":{"ports":[80]}}}}
+				]}`)
 			} else {
 				fmt.Fprint(w, `{"metadata":{"resourceVersion":"202"},"items":[]}`)
 			}
@@ -120,13 +123,18 @@ func TestForwardProxyWatch(t *testing.T) {
 	if ready() != 503 || status() != 503 {
 		t.Fatal("serving before initial sync")
 	}
-	go p.watchPolicies("codifica")
+	go p.watchPolicies()
 	check(501)
 	if ready() != 200 {
 		t.Fatal("not ready after sync")
 	}
+	const otherUser = "system:serviceaccount:other:alice"
+	if !p.policy.Load().allowsDestination(otherUser, "localhost", "80") ||
+		p.policy.Load().allowsDestination(otherUser, "localhost", "443") {
+		t.Fatal("initial list mixed same-name resources across namespaces")
+	}
 	moved := localAccess
-	moved.Spec.ServiceAccount.Namespace = "other"
+	moved.Spec.ServiceAccount = "bob"
 	send("BOOKMARK", map[string]any{"metadata": map[string]string{"resourceVersion": "102"}})
 	send("MODIFIED", moved)
 	check(403)
@@ -134,8 +142,15 @@ func TestForwardProxyWatch(t *testing.T) {
 	check(501)
 	send("DELETED", localAccess)
 	check(403)
+	if !p.policy.Load().allowsDestination(otherUser, "localhost", "80") {
+		t.Fatal("deletion removed another namespace's policy")
+	}
 	send("ADDED", localAccess)
 	check(501)
+	if p.policy.Load().allowsDestination(otherUser, "localhost", "443") ||
+		!p.policy.Load().allowsDestination(otherUser, "localhost", "80") {
+		t.Fatal("addition overwrote another namespace's policy")
+	}
 	send("ERROR", map[string]int{"code": 410})
 	check(503)
 	if ready() != 503 {
@@ -148,16 +163,12 @@ func TestForwardProxyWatch(t *testing.T) {
 }
 
 func TestPolicySyncFailure(t *testing.T) {
-	for _, namespace := range []string{"", "other/ns", "..", "Invalid"} {
-		if _, err := New(Config{PolicyNamespace: namespace, Audience: "proxy"}); err == nil || err.Error() != "invalid ForwardProxy namespace" {
-			t.Fatal("invalid namespace")
-		}
-	}
 	for _, tc := range []struct {
 		list  string
 		watch int
 	}{
 		{"", 0},
+		{`{"metadata":{"resourceVersion":"1"},"items":[{"metadata":{"name":"alice"}}]}`, 0},
 		{`{"metadata":{"resourceVersion":"1","continue":"more"},"items":[]}`, 0},
 		{`{"items":[]}`, 0},
 		{`{"metadata":{"resourceVersion":"1"},"items":[]}`, 403},

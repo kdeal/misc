@@ -16,9 +16,9 @@ var localAccess = resource("dev", "alice", map[string]domainRule{"LOCALHOST.": {
 
 func resource(namespace, name string, rules map[string]domainRule) forwardProxy {
 	var obj forwardProxy
-	obj.Metadata.Name = namespace + "-" + name
-	obj.Spec.ServiceAccount.Namespace = namespace
-	obj.Spec.ServiceAccount.Name = name
+	obj.Metadata.Namespace = namespace
+	obj.Metadata.Name = name
+	obj.Spec.ServiceAccount = name
 	obj.Spec.AllowList = rules
 	return obj
 }
@@ -26,7 +26,7 @@ func resource(namespace, name string, rules map[string]domainRule) forwardProxy 
 func indexResources(resources ...forwardProxy) map[string]forwardProxy {
 	items := make(map[string]forwardProxy)
 	for _, item := range resources {
-		items[item.Metadata.Name] = item
+		items[item.key()] = item
 	}
 	return items
 }

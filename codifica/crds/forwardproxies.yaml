@@ -23,18 +23,10 @@ spec:
             required: [serviceAccount, allowList]
             properties:
               serviceAccount:
-                type: object
-                description: Client identity returned by Kubernetes TokenReview.
-                required: [namespace, name]
-                properties:
-                  namespace:
-                    type: string
-                    maxLength: 63
-                    pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
-                  name:
-                    type: string
-                    maxLength: 253
-                    pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'
+                type: string
+                description: Name of the client service account in this resource's namespace.
+                maxLength: 253
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'
               allowList:
                 type: object
                 description: Exact destination hostnames. An empty map denies all destinations.

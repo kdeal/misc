@@ -8,22 +8,19 @@ import (
 )
 
 func TestConfig(t *testing.T) {
-	if _, err := parseConfig(nil); err == nil {
-		t.Fatal("accepted missing policy namespace")
-	}
-	c, err := parseConfig([]string{"-policy-namespace", "codifica"})
-	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica-forwardproxy" || c.publicOnly || c.namespace != "codifica" {
+	c, err := parseConfig(nil)
+	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica-forwardproxy" || c.publicOnly {
 		t.Fatalf("unexpected defaults: %+v, %v", c, err)
 	}
 	for _, args := range []string{
-		"-auth-file users", "-token-audience=", "-allow-list rules", "-watch=false", "-evaluate", "-listen bad", "ignored",
+		"-auth-file users", "-policy-namespace codifica", "-token-audience=", "-allow-list rules", "-watch=false", "-evaluate", "-listen bad", "ignored",
 	} {
-		if _, err := parseConfig(strings.Fields("-policy-namespace codifica " + args)); err == nil {
+		if _, err := parseConfig(strings.Fields(args)); err == nil {
 			t.Errorf("accepted %q", args)
 		}
 	}
-	c, err = parseConfig(strings.Fields("-listen :8081 -admin-listen :8082 -token-audience custom -public-only -policy-namespace other"))
-	if err != nil || c.listen != ":8081" || c.admin != ":8082" || c.audience != "custom" || !c.publicOnly || c.namespace != "other" {
+	c, err = parseConfig(strings.Fields("-listen :8081 -admin-listen :8082 -token-audience custom -public-only"))
+	if err != nil || c.listen != ":8081" || c.admin != ":8082" || c.audience != "custom" || !c.publicOnly {
 		t.Fatalf("unexpected deployment config: %+v, %v", c, err)
 	}
 }
@@ -31,7 +28,7 @@ func TestConfig(t *testing.T) {
 func TestMissingClusterConfigFailsClosed(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	for _, listen := range []string{"127.0.0.1:0", "[::1]:0", ":0"} {
-		c, err := parseConfig([]string{"-listen", listen, "-policy-namespace", "codifica"})
+		c, err := parseConfig([]string{"-listen", listen})
 		if err != nil {
 			t.Fatal(err)
 		}
