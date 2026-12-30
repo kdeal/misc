@@ -9,18 +9,18 @@ import (
 
 func TestConfig(t *testing.T) {
 	c, err := parseConfig(nil)
-	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica-forwardproxy" || c.publicOnly || !c.watch {
+	if err != nil || c.listen != "127.0.0.1:8081" || c.admin != "127.0.0.1:8082" || c.audience != "codifica-forwardproxy" || c.publicOnly {
 		t.Fatalf("unexpected defaults: %+v, %v", c, err)
 	}
 	for _, args := range []string{
-		"-auth-file users", "-token-audience=", "-allow-list=", "-evaluate", "-listen bad", "ignored",
+		"-auth-file users", "-policy-namespace codifica", "-token-audience=", "-allow-list rules", "-watch=false", "-evaluate", "-listen bad", "ignored",
 	} {
 		if _, err := parseConfig(strings.Fields(args)); err == nil {
 			t.Errorf("accepted %q", args)
 		}
 	}
-	c, err = parseConfig(strings.Fields("-listen :8081 -admin-listen :8082 -token-audience custom -public-only -watch=false"))
-	if err != nil || c.listen != ":8081" || c.admin != ":8082" || c.audience != "custom" || !c.publicOnly || c.watch {
+	c, err = parseConfig(strings.Fields("-listen :8081 -admin-listen :8082 -token-audience custom -public-only"))
+	if err != nil || c.listen != ":8081" || c.admin != ":8082" || c.audience != "custom" || !c.publicOnly {
 		t.Fatalf("unexpected deployment config: %+v, %v", c, err)
 	}
 }

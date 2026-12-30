@@ -1,6 +1,5 @@
 **
 !go.mod
-!go.sum
 !cmd/forwardproxy/*.go
 !internal/forwardproxy/*.go
 !internal/httpserver/*.go

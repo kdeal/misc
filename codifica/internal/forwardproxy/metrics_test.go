@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -22,15 +21,10 @@ func scrape(t *testing.T, p *Proxy) string {
 	return w.Body.String()
 }
 
-func TestConcurrentReloadPreservesNewUserCount(t *testing.T) {
-	path := allowListFile(t, `{"system:serviceaccount:dev:alice":{}}`)
-	p := testProxy(t, Config{AllowList: path})
-	if err := os.WriteFile(path, []byte(`{"system:serviceaccount:dev:bob":{}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+func TestConcurrentPolicyUpdatesPreserveUserCount(t *testing.T) {
+	bob := resource("dev", "bob", map[string]domainRule{})
+	p := testProxy(t, bob)
 
-	// Every caller reloads the new account and immediately uses it. Later
-	// publications must retain requests counted against earlier snapshots.
 	handler := p.Handler()
 	request := func(token string) int {
 		r := proxyRequest(http.MethodGet, "http://example.com/")
@@ -45,16 +39,15 @@ func TestConcurrentReloadPreservesNewUserCount(t *testing.T) {
 	for range callers {
 		wg.Go(func() {
 			<-start
-			if err := p.Reload(); err != nil {
-				t.Error(err)
-				return
-			}
 			if got := request("bob-token"); got != http.StatusForbidden {
 				t.Errorf("expected allow-list denial after authentication, got %d", got)
 			}
 		})
 	}
 	close(start)
+	for range callers {
+		p.publish(indexResources(bob))
+	}
 	wg.Wait()
 	if got := request("alice-token"); got != http.StatusForbidden {
 		t.Errorf("removed account returned %d", got)
@@ -71,8 +64,8 @@ func TestUserMetricsAndLogging(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
 
-	path := allowListFile(t, `{"system:serviceaccount:dev:alice":{},"system:serviceaccount:dev:bob":{}}`)
-	p := testProxy(t, Config{AllowList: path})
+	alice := resource("dev", "alice", map[string]domainRule{})
+	p := testProxy(t, alice, resource("dev", "bob", map[string]domainRule{}))
 
 	for _, token := range []string{"alice-token", "unverified-token"} {
 		r := proxyRequest(http.MethodGet, "http://dest.example/path?token=hidden")
@@ -80,18 +73,8 @@ func TestUserMetricsAndLogging(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer upstream")
 		p.Handler().ServeHTTP(httptest.NewRecorder(), r)
 	}
-	rotate := func(contents string) error {
-		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return p.Reload()
-	}
-	if rotate("") == nil {
-		t.Fatal("invalid update accepted")
-	}
-	if err := rotate(`{"system:serviceaccount:dev:alice":{},"system:serviceaccount:dev:carol":{}}`); err != nil {
-		t.Fatal(err)
-	}
+	p.publish(indexResources(resource("dev", "alice", nil)))
+	p.publish(indexResources(alice, resource("dev", "carol", map[string]domainRule{})))
 	metrics := scrape(t, p)
 	for _, line := range []string{
 		"codifica_proxy_requests_total 2", "codifica_proxy_auth_failures_total 1",

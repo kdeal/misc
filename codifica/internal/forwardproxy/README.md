@@ -1,26 +1,38 @@
 # Forward proxy
 
 `New` constructs shared proxy state. `Handler` forwards absolute HTTP URLs and
-supports HTTPS through HTTP/1 CONNECT tunnels; `AdminHandler` serves `GET /healthz`
-on a separate listener. Call `Close` during shutdown to cancel outbound requests
-and close tunnels: `http.Server.Shutdown` does not close hijacked connections.
+supports HTTPS through HTTP/1 CONNECT tunnels. `AdminHandler` serves liveness
+(`/healthz`), policy readiness (`/readyz`) and metrics on a separate listener.
+Call `Close` during shutdown to stop the watch, cancel outbound requests
+and close tunnels. `http.Server.Shutdown` leaves hijacked connections open.
 
-Only hostname destinations are allowed; literal IPv4 and IPv6 addresses are
-rejected with 403. CONNECT requires an explicit port. Hostnames resolving to
-loopback or private IPs are allowed by default. Outbound connections ignore environment proxy settings.
+Only hostname destinations are allowed. Literal IPv4 and IPv6 addresses are
+rejected with 403. CONNECT requires an explicit port. An allowed hostname can resolve
+to loopback or private IPs unless you set `-public-only`. Outbound connections
+ignore environment proxy settings.
 Keep both listeners private. HTTP upgrades are unsupported. Use CONNECT for tunnels.
 
 ## Shared deployments
 
-Run Codifica inside the cluster. Use a dedicated proxy service account and
-a ClusterRoleBinding to a ClusterRole with only the following rule.
+Install the [ForwardProxy CRD](../../crds/forwardproxies.yaml) once per
+cluster. From the `codifica` directory, run `kubectl apply -f crds/forwardproxies.yaml`.
+Use a ClusterRoleBinding to grant the proxy's dedicated service account
+a ClusterRole with these two rules.
 
 ```yaml
 rules:
 - apiGroups: ["authentication.k8s.io"]
   resources: ["tokenreviews"]
   verbs: ["create"]
+- apiGroups: ["kyledeal.com"]
+  resources: ["forwardproxies"]
+  verbs: ["list", "watch"]
 ```
+
+Restrict writes to trusted policy administrators in each application namespace.
+Anyone who can create or change `ForwardProxy` resources can grant proxy
+access to service accounts in that namespace. Clients need no permissions
+on the CRD.
 
 Allow the proxy to reach the Kubernetes API over HTTPS. Check whether your
 network policy applies before or after Service address translation. Keep
@@ -28,7 +40,7 @@ access to the admin listener restricted to probes and monitoring.
 
 ```sh
 forwardproxy -listen :8081 -admin-listen :8082 -public-only \
-  -token-audience codifica-forwardproxy -allow-list /etc/codifica/config/allowed-hosts
+  -token-audience codifica-forwardproxy
 ```
 
 Defaults are `127.0.0.1:8081` and `127.0.0.1:8082`. Both servers limit
@@ -37,9 +49,8 @@ These limits do not cap a CONNECT tunnel's lifetime.
 
 `-public-only` checks each resolved address immediately before connecting for
 HTTP and CONNECT. It blocks loopback, private, link-local, shared, multicast
-and selected special-use networks including IPv4-mapped equivalents, even
-under `-evaluate`. Use an enforcing allow list and network egress policy as
-well. This check cannot identify internal services using public IP space.
+and selected special-use networks including IPv4-mapped equivalents.
+Keep network egress restrictions in place as well. This check cannot identify internal services using public IP space.
 
 ## Authentication
 
@@ -50,7 +61,7 @@ Basic authentication and anonymous access are unsupported.
 The proxy uses `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT` and the
 standard service account mount at `/var/run/secrets/kubernetes.io/serviceaccount`.
 It verifies the API server using `ca.crt` and rereads its own `token` on every
-review to pick up rotation. This reviewer token is for the Kubernetes API.
+API call to pick up rotation. This reviewer token is for the Kubernetes API.
 Client tokens must have a separate audience matching `-token-audience`
 (default `codifica-forwardproxy`). Choose a dedicated audience for each trust boundary.
 
@@ -58,7 +69,7 @@ Client tokens must have a separate audience matching `-token-audience`
 
 Project a short-lived token into the client pod. Clients need no TokenReview
 permissions. This example uses the `builder` service account in the client's
-namespace. Add the volume and mount to the existing Pod spec.
+namespace (`devenv` below). Add the volume and mount to the existing Pod spec.
 
 ```yaml
 serviceAccountName: builder
@@ -102,8 +113,8 @@ canonical `system:serviceaccount:<namespace>:<name>` identity. Only the
 reviewed identity selects rules. The proxy strips proxy credentials before
 forwarding and preserves the origin's `Authorization` header.
 
-Missing or rejected credentials return 407 with a Bearer challenge, even in
-evaluation mode. Review transport and API failures return 503. A denied
+Missing or rejected credentials return 407 with a Bearer challenge.
+Review transport and API failures return 503. A denied
 destination returns 403. Established CONNECT tunnels are not reauthenticated.
 The admin endpoints require no token.
 
@@ -112,8 +123,8 @@ The admin endpoints require no token.
 Keep the admin port private. Its unauthenticated `GET /metrics` endpoint exposes
 Prometheus text format. `codifica_proxy_requests_total` counts proxy requests,
 including authentication failures. `codifica_proxy_auth_failures_total` and
-`codifica_proxy_reload_failures_total` count rejected credentials and failed
-reloads. `codifica_proxy_active_tunnels` counts currently tracked CONNECT tunnels.
+`codifica_proxy_reload_failures_total` count rejected credentials and policy
+sync or validation failures. `codifica_proxy_active_tunnels` counts currently tracked CONNECT tunnels.
 
 `codifica_proxy_user_requests_total{user="system:serviceaccount:devenv:builder"}`
 counts verified requests before destination checks. Only identities configured
@@ -122,74 +133,64 @@ reloads and token rotation, and disappear when an identity is removed. Logs
 include the reviewed identity and requested destination. Keep logs and
 metrics private.
 
-## Reloading destinations
+## ForwardProxy policies
 
-The allow list must be a regular file or a symlink to one. The Linux
-command uses inotify to watch symlinks and their targets. It rebuilds
-watches before each reload and after queue overflow. Losing watch coverage
-stops the proxy for restart.
+Create one resource per client service account in the application's namespace.
+The proxy matches `metadata.namespace` and `spec.serviceAccount` to the
+identity returned by TokenReview. A service account with the same name in
+another namespace needs its own resource. The resource name can differ
+from the service account name.
 
-A write, replacement, removal or Kubernetes `..data` swap triggers a reload
-after 100 ms of quiet. Continuous edits can delay it for up to one second
-from the first event. Replace files by atomic rename to avoid partial reads.
-There is no periodic read. Use `-watch=false` for startup-only loading.
-
-Mount directories without `subPath`. The watcher tracks the projection root
-even for nested keys. Allow time for Kubernetes to project each volume.
-Each request uses one policy snapshot. A failed update keeps the previous
-rules until a valid update arrives. Existing tunnels are unaffected.
-`-watch=false` has no effect on reviewer token rotation.
-
-## Destination allow list
-
-Use the exact Kubernetes username returned by TokenReview. For example,
-two accounts named `builder` in different namespaces can have different access.
-
-```json
-{
-  "system:serviceaccount:devenv:builder": {
-    "example.com": {"ports": [80, 443]}
-  },
-  "system:serviceaccount:ci:builder": {
-    "example.com": {"ports": [443]},
-    "api.example.com": {"all": true}
-  }
-}
+```yaml
+apiVersion: kyledeal.com/v1alpha1
+kind: ForwardProxy
+metadata:
+  name: builder
+  namespace: devenv
+spec:
+  serviceAccount: builder
+  mode: block
+  allowList:
+    example.com:
+      ports: [80, 443]
+    api.example.com:
+      all: true
 ```
 
-- Each domain requires exactly one field. Use `{"ports": [443]}` for selected
-  ports or `{"all": true}` for every port. Combining `all` and `ports` is invalid,
-  even if the list is empty. Unknown fields and `"all": false` are invalid.
-- Ports must be integers from 1 to 65535. An empty `ports` array allows no
-  ports. HTTP defaults to port 80. CONNECT requires
-  an explicit port. Request ports match numerically, including leading zeros.
-- Domain matching ignores case and a trailing dot. List subdomains separately.
-  URLs, wildcard domains and IP literals are invalid. Two distinct keys such
-  as `example.com` and `EXAMPLE.COM.` cannot identify the same domain for one user.
-- An omitted service account or an empty domain map grants no access.
-  Rules follow the namespace and name. Remove stale rules before reusing
-  a service account name.
+`spec.mode` controls what happens when a valid hostname or port is missing
+from this account's allow list. Both modes log misses with the mode,
+service account, destination and port.
 
-Use `{}` to deny all destinations in enforcement mode. Missing permissions
-yield 403. Omitting `-allow-list` allows all valid hostnames.
-Go matches the `ports` and `all` field names case-insensitively. For repeated
-JSON keys, the last value replaces the earlier value, including any nested
-rules. Every value must decode to its expected type. An unreadable file,
-empty file, comments or `null` prevent startup. A failed reload leaves the
-last valid policy in effect.
+- `block` (default) returns 403 for misses. An empty `allowList: {}` blocks
+  every destination.
+- `evaluate` lets misses proceed. Use this mode to discover destinations
+  before enforcing a policy. With `allowList: {}`, every valid destination
+  is a miss. Authentication, hostname validation and `-public-only`
+  restrictions still apply.
 
-When upgrading, convert the old destination file to JSON. Set the ConfigMap
-entry to `allowed-hosts: '{}'` to start with no access.
+The allow list is required and validated in both modes.
 
-Hostname validation runs before allow-list evaluation. Invalid hostnames and IP
-literals are rejected without producing allow-list miss logs.
-Every allow-list miss for a valid hostname is logged at warning level with the username, destination hostname,
-port, request method, client address, and evaluation mode, whether or not it is blocked.
-To evaluate a list without enforcing it, run:
+- Each hostname needs exactly one of `ports` or `all: true`. Ports must be
+  integers from 1 to 65535. An empty array grants no ports. HTTP defaults
+  to port 80. CONNECT requires a port. Ports match numerically.
+- Matching ignores case and a trailing dot. List subdomains separately.
+  Wildcards, URLs, IP literals and duplicate normalized hostnames invalidate
+  the account's allow list.
+- No resource, an invalid policy or multiple
+  active resources for the same identity deny that account all destinations.
+  Remove stale grants before reusing a service account name.
 
-```sh
-forwardproxy -allow-list ./allowed-hosts.json -evaluate
-```
+The proxy lists resources across all namespaces and starts a watch from
+the returned resource version. Edits, reassignment and deletion affect new
+requests without a restart. Existing tunnels continue. During initial sync or after losing the
+watch, `/readyz` and authenticated proxy requests return 503 until the proxy
+reconnects and synchronizes. An empty, synchronized list is ready and
+denies access with 403. Use `/healthz` for liveness.
 
-`-evaluate` requires `-allow-list`. It allows unlisted hostnames through but still
-rejects IP literals and invalid hostnames. File validation still applies.
+When migrating, install the CRD, ClusterRole and ClusterRoleBinding first. For each old
+JSON entry, place the account's namespace in `metadata.namespace`, its name
+in `spec.serviceAccount` and its domain map in `spec.allowList`. Remove the
+file mount and `-allow-list` flag **in the same rollout as the new image**.
+The old binary permits unrestricted destinations when started without an
+allow list. Remove `-watch` and `-evaluate`. The proxy always watches for
+changes. Select evaluation per account using `spec.mode`.
