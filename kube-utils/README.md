@@ -34,7 +34,7 @@ for each certificate it processes. Grant list, create, patch and delete on Secre
 
 ## Pi-hole
 
-`ghcr.io/kdeal/kube-utils-pihole` runs pihole_generate.py. Set `PIHOLE_BASE_URL`
+`ghcr.io/kdeal/kube-utils-pihole` runs the Go binary `pihole-sync`. Set `PIHOLE_BASE_URL`
 to the server URL without `/api` and `PIHOLE_API_KEY` to the Pi-hole v6 password or app password.
 The job signs in for each run and closes its session afterward. Omit the
 credential only for a passwordless server. The job requires HTTPS whenever a password is set, including dry runs.
@@ -68,6 +68,10 @@ are separate operations. If a run fails, inspect both lists for partial changes
 and review a fresh dry run before retrying.
 
 ## Build and publish
+
+Run `go test ./...` with Go 1.26 to exercise the Pi-hole sync against local
+mock servers. The Pi-hole image build also runs these tests before compiling
+the static binary for the target architecture.
 
 From this directory run
 

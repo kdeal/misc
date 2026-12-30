@@ -1,3 +1,4 @@
 *
 !generate.py
-!pihole_generate.py
+!go.mod
+!*.go
