@@ -133,6 +133,13 @@ reloads and token rotation, and disappear when an identity is removed. Logs
 include the reviewed identity and requested destination. Keep logs and
 metrics private.
 
+When a policy list or watch fails, the warning includes the retry delay
+(`retry_in`) and the Kubernetes Status reason and message when available.
+Local retries start at one second and double up to 30 seconds. A longer
+`Retry-After` header (seconds or HTTP date) or Kubernetes
+`details.retryAfterSeconds` extends that wait. TokenReview response bodies
+stay out of the logs.
+
 ## ForwardProxy policies
 
 Create one resource per client service account in the application's namespace.
