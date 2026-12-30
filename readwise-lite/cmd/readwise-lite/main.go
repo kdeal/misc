@@ -36,11 +36,16 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	client, err := reader.NewWithProxy(token, os.Getenv("CODIFICA_PROXY"), os.Getenv("CODIFICA_TOKEN_FILE"))
+	if err != nil {
+		slog.Error("configure Reader proxy", "error", err)
+		os.Exit(1)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	server := &http.Server{
 		Addr:         *addr,
-		Handler:      web.WithPasswords(web.NewHandler(reader.New(token)), token, passwords...),
+		Handler:      web.WithPasswords(web.NewHandler(client), token, passwords...),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,

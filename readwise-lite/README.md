@@ -170,3 +170,17 @@ lines differently. A percentage cannot identify an exact sentence.
 
 Run `just ci` or check `gofmt -l .` is empty, then run `go vet ./...` and
 `go test -race ./...`. Tests use fakes and require no Reader credentials.
+
+## Optional Codifica forward proxy
+
+Set both variables to route Reader API requests through Codifica. Leave both
+unset to keep the default Go HTTP transport.
+
+- `CODIFICA_PROXY=http://codifica.codifica.svc:8081`
+- `CODIFICA_TOKEN_FILE=/var/run/codifica/token`
+
+Use a projected service account token with the proxy audience, mounted as a
+directory so kubelet can rotate it. Allow `readwise.io:443` for that account.
+Each new CONNECT reads the current file. A token or proxy failure fails the
+request without a direct fallback. The proxy hop carries the bearer token in
+plaintext and requires a trusted network. The Reader API token stays inside TLS.
