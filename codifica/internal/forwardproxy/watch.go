@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -34,11 +33,15 @@ func (p *Proxy) watchPolicies() {
 			}
 		}
 		p.reloadFailures.Add(1)
-		slog.Warn("ForwardProxy sync failed, retrying", "error", err)
+		delay := backoff
+		if failure, ok := errors.AsType[*policyError](err); ok {
+			delay = failure.delay(backoff)
+		}
+		slog.Warn("ForwardProxy sync failed, retrying", "error", err, "retry_in", delay)
 		select {
 		case <-p.ctx.Done():
 			return
-		case <-time.After(backoff):
+		case <-time.After(delay):
 			backoff = min(30*time.Second, 2*backoff)
 		}
 	}
@@ -53,7 +56,7 @@ func (p *Proxy) listPolicies(path string) (map[string]forwardProxy, string, erro
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("list returned HTTP %d", resp.StatusCode)
+		return nil, "", policyResponseError("list", resp)
 	}
 	var list struct {
 		Metadata struct {
@@ -98,14 +101,18 @@ func (p *Proxy) listAndWatch(path string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("watch returned HTTP %d", resp.StatusCode)
+		return policyResponseError("watch", resp)
 	}
 	p.publish(resources)
 	dec := json.NewDecoder(resp.Body)
 	for {
 		var event struct {
-			Type   string       `json:"type"`
-			Object forwardProxy `json:"object"`
+			Type   string `json:"type"`
+			Object struct {
+				forwardProxy
+				kubeStatus
+				Code int `json:"code"`
+			} `json:"object"`
 		}
 		if err := dec.Decode(&event); err != nil {
 			return err
@@ -114,14 +121,18 @@ func (p *Proxy) listAndWatch(path string) error {
 		case "BOOKMARK":
 			continue
 		case "ERROR":
-			return errors.New("Kubernetes reported a ForwardProxy watch error")
+			summary := "watch error"
+			if event.Object.Code != 0 {
+				summary += " " + strconv.Itoa(event.Object.Code)
+			}
+			return &policyError{summary: summary, status: event.Object.kubeStatus}
 		}
 		if event.Object.Metadata.Namespace == "" || event.Object.Metadata.Name == "" {
 			return errors.New("missing ForwardProxy namespace or name")
 		}
 		switch event.Type {
 		case "ADDED", "MODIFIED":
-			resources[event.Object.key()] = event.Object
+			resources[event.Object.key()] = event.Object.forwardProxy
 		case "DELETED":
 			delete(resources, event.Object.key())
 		default:
