@@ -54,7 +54,7 @@ Keep network egress restrictions in place as well. This check cannot identify in
 
 ## Authentication
 
-Service account authentication is mandatory on every proxy listener, even
+Service account authentication is mandatory on the main proxy listener, even
 on loopback. Remove the old `-auth-file` flag and credentials Secret mount.
 Basic authentication and anonymous access are unsupported.
 
@@ -67,12 +67,15 @@ Client tokens must have a separate audience matching `-token-audience`
 
 ### Client setup
 
-Project a short-lived token into the client pod. Clients need no TokenReview
-permissions. This example uses the `builder` service account in the client's
-namespace (`devenv` below). Add the volume and mount to the existing Pod spec.
+For clients that use standard proxy environment variables, add the sidecar
+to the application pod. Project a short-lived token only into the sidecar.
+Clients need no TokenReview permissions. This Pod spec fragment uses the
+`builder` service account in `devenv`. Keep your application's image and
+pin the [sidecar image](../../CONTAINER.md) by digest for deployment.
 
 ```yaml
 serviceAccountName: builder
+automountServiceAccountToken: false
 volumes:
 - name: codifica-token
   projected:
@@ -83,12 +86,39 @@ volumes:
         path: token
 containers:
 - name: client
+  env:
+  - name: HTTP_PROXY
+    value: http://127.0.0.1:8081
+  - name: HTTPS_PROXY
+    value: http://127.0.0.1:8081
+- name: codifica-sidecar
+  image: ghcr.io/kdeal/codifica-forwardproxy-sidecar:latest
+  readinessProbe:
+    exec:
+      command: ["/forwardproxy-sidecar", "-check"]
   volumeMounts:
   - name: codifica-token
     mountPath: /var/run/codifica
     readOnly: true
 ```
 
+Every container in the pod can use the unauthenticated loopback listener
+with the pod's identity. Avoid host networking and keep the listener private.
+Restrict pod egress to cluster DNS and Codifica to prevent direct connections.
+
+The sidecar rereads the file for each HTTP request and CONNECT handshake.
+It replaces any client proxy credentials and forwards only through
+`codifica.codifica.svc:8081` by default. A missing token returns 503 and a
+rejected token returns 502. Codifica still enforces the `ForwardProxy` policy.
+
+The hop to Codifica uses plain HTTP. Even for HTTPS destinations the proxy
+header travels before the CONNECT tunnel starts. Use a trusted private
+transport and never send the default Kubernetes API token to Codifica.
+
+### Direct clients
+
+To connect directly to Codifica, mount the projected token above in the
+client container and omit the sidecar and loopback proxy settings.
 Send exactly one `Proxy-Authorization: Bearer <token>` header for HTTP and
 for the CONNECT handshake. Reread the token after kubelet rotates it. Use a
 client that supports custom proxy headers. For example, curl can take the
@@ -98,11 +128,6 @@ header on stdin to keep the token out of process arguments.
 printf 'Proxy-Authorization: Bearer %s\n' "$(cat /var/run/codifica/token)" | \
   curl --proxy http://codifica.codifica.svc:8081 --proxy-header @- https://example.com/
 ```
-
-The proxy listener itself has no TLS. Even with HTTPS destinations the proxy
-header travels before the CONNECT tunnel starts. Protect the client-to-proxy
-hop with a trusted private transport. Never send the default Kubernetes API
-token to the proxy.
 
 ### Verification and failures
 

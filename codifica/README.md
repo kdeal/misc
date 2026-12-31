@@ -23,8 +23,13 @@ that can create TokenReviews and list and watch `ForwardProxy` resources across
 all namespaces. The proxy verifies a client service account
 token on every HTTP request and HTTPS CONNECT handshake. Clients send
 `Proxy-Authorization: Bearer <token>` with a token projected for the
-`codifica-forwardproxy` audience. This applies even on loopback. The admin listener
+`codifica-forwardproxy` audience. The main proxy requires authentication
+even on loopback. The admin listener
 serves unauthenticated health checks and metrics. Keep both listeners private.
+
+Applications that use `HTTP_PROXY` and `HTTPS_PROXY` can point both at
+`http://127.0.0.1:8081` with the [sidecar](internal/forwardproxy/README.md#client-setup)
+in the same pod. It adds the projected token on the hop to Codifica.
 
 ```sh
 kubectl apply -f crds/forwardproxies.yaml
@@ -75,6 +80,7 @@ for a sample model request, authentication details, pasted-URL login, and limita
 ```text
 cmd/web/               Website executable; composition, signals, and startup
 cmd/forwardproxy/      Forward proxy and private admin executable
+cmd/forwardproxy-sidecar/  Loopback proxy for Kubernetes clients
 cmd/openaiproxy/       ChatGPT subscription login and local Responses proxy
 internal/chatgpt/     OAuth credentials, refresh, and Responses forwarding
 internal/httpserver/   Shared server defaults and multi-listener lifecycle

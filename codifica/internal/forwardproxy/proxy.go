@@ -2,6 +2,7 @@
 package forwardproxy
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"io"
@@ -245,6 +246,11 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		delete(p.tunnels, client)
 		p.mu.Unlock()
 	}()
+	relayTunnel(client, buffered, upstream, upstream)
+}
+
+// Both hops may already have tunnel bytes buffered after the CONNECT headers.
+func relayTunnel(client net.Conn, buffered *bufio.ReadWriter, upstream net.Conn, fromUpstream io.Reader) {
 	if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}
@@ -255,10 +261,12 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		// Include data the HTTP server already buffered after the CONNECT headers.
 		_, _ = io.Copy(upstream, buffered)
-		_ = upstream.(*net.TCPConn).CloseWrite()
+		if tcp, ok := upstream.(*net.TCPConn); ok {
+			_ = tcp.CloseWrite()
+		}
 		close(done)
 	}()
-	_, _ = io.Copy(client, upstream)
+	_, _ = io.Copy(client, fromUpstream)
 	_ = client.Close()
 	_ = upstream.Close()
 	<-done

@@ -1,6 +1,7 @@
 **
 !go.mod
 !cmd/forwardproxy/*.go
+!cmd/forwardproxy-sidecar/*.go
 !internal/forwardproxy/*.go
 !internal/httpserver/*.go
 **/*_test.go
